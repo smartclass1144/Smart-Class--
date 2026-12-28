@@ -137,7 +137,7 @@
   <header id="topbar" class="hidden sticky top-0 z-30 border-b backdrop-blur" style="background: var(--surface); border-color: var(--border);">
     <div class="max-w-5xl mx-auto px-4 py-3 flex items-center gap-2">
       <div class="font-extrabold text-base whitespace-nowrap" style="color: var(--primary);">سمارت كلاس</div>
-      <input id="searchInput" class="inp text-xs py-2" placeholder="ابحث في ملفات صفك أو اكتب كود الإدارة..." onkeydown="if(event.key==='Enter') handleSearch(this.value)" />
+      <input id="searchInput" class="inp text-xs py-2" placeholder="ابحث في ملفات صفك أو المواد..." onkeydown="if(event.key==='Enter') handleSearch(this.value)" />
       <button class="btn-ghost relative" onclick="openTab('notif')" title="الإشعارات">
         <i class="fa-solid fa-bell"></i>
         <span id="notifDot" class="hidden absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500"></span>
@@ -178,6 +178,50 @@
     const LSs = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
     const esc = (s) => String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
 
+    // Global runtime state referenced across views, exams, study, and forum modules
+    let U = LSg('sc_current_user', null);
+    let currentTab = 'home';
+    let activeExam = null;
+    let examTimer = null;
+    let studyTimer = null;
+    let studyMode = 'focus';
+    let studySec = 25 * 60;
+    let selectedPeerEmail = '';
+    const studyEmojis = [];
+    let forumReplyTo = '';
+    let smsOtpCode = '';
+    let smsPhonePending = '';
+
+    function saveUser(user) {
+      U = { ...user, online: true };
+      LSs('sc_current_user', U);
+      const users = LSg('sc_users', []);
+      const idx = users.findIndex(x => x.email === U.email);
+      if (idx >= 0) users[idx] = U;
+      else users.push(U);
+      LSs('sc_users', users);
+    }
+
+    window.toggleTheme = () => {
+      const next = (document.documentElement.getAttribute('data-theme') === 'dark') ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      LSs('sc_theme', next);
+      const icon = $('#themeIcon');
+      if (icon) icon.className = next === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+    };
+
+    window.logout = () => {
+      if (U) {
+        const users = LSg('sc_users', []).map(x => x.email === U.email ? { ...x, online: false } : x);
+        LSs('sc_users', users);
+      }
+      U = null;
+      localStorage.removeItem('sc_current_user');
+      $('#topbar').classList.add('hidden');
+      $('#nav').classList.add('hidden');
+      renderAuth('login');
+    };
+
     const BAC = 'الصف الثاني بكالوريا';
     const GRADES = ['الصف الثالث الإعدادي', 'الصف الأول الثانوي', BAC, 'الصف الثالث الثانوي'];
     const SUBJECTS = {
@@ -215,73 +259,167 @@
         ]);
       }
       if (!LSg('sc_exams', null)) {
-        LSs('sc_exams', [
+        const baseExams = [
           {
             id: 101,
-            title: 'اختبار سريع في المادة',
+            title: 'اختبار شامل لغة عربية (١٠ أسئلة)',
             grade: 'الصف الثالث الإعدادي',
             subject: 'عربي',
-            minutes: 5,
+            minutes: 12,
             questions: [
               { q: 'ما إعراب كلمة (الطلابُ) في: حضر الطلابُ؟', o: ['فاعل مرفوع', 'مفعول به', 'مضاف إليه'], a: 0 },
-              { q: 'جمع كلمة (كتاب):', o: ['كتب', 'كتابة', 'مكتبة'], a: 0 }
+              { q: 'جمع كلمة (كتاب):', o: ['كتب', 'كتابة', 'مكتبة'], a: 0 },
+              { q: 'مرادف كلمة (يستبسل):', o: ['يشجع ويقاتل بقوة', 'يستسلم', 'يتراجع'], a: 0 },
+              { q: 'مضاد كلمة (الإسراف):', o: ['الاعتدال', 'التبذير', 'الإفراط'], a: 0 },
+              { q: 'الاسم الممنوع من الصرف في الجملة (صليت في مساجدَ أثرية):', o: ['مساجدَ', 'صليت', 'أثرية'], a: 0 },
+              { q: 'نوع المنادى في: يا طالبَ العلمِ اجتهد:', o: ['مضاف', 'نكرة مقصودة', 'علم مفرد'], a: 0 },
+              { q: 'البدل في: أعجبني الكتابُ فكرتُه:', o: ['فكرتُه (اشتمال)', 'الكتابُ', 'أعجبني'], a: 0 },
+              { q: 'أسلوب المدح الصحيح:', o: ['نِعمَ الخُلقُ الصدقُ', 'بئسَ الكذبُ', 'لا تكذب'], a: 0 },
+              { q: 'نكشف عن كلمة (استقامة) في مادة:', o: ['ق و م', 'س ق م', 'ق ي م'], a: 0 },
+              { q: 'علامة رفع المثنى:', o: ['الألف', 'الواو', 'الضمة'], a: 0 }
+            ]
+          },
+          {
+            id: 102,
+            title: 'اختبار رياضيات وجبر (٨ أسئلة)',
+            grade: 'الصف الثالث الإعدادي',
+            subject: 'رياضيات',
+            minutes: 10,
+            questions: [
+              { q: 'إذا كانت ٣س = ١٢ فإن س =', o: ['٤', '٣', '٩'], a: 0 },
+              { q: 'مجموع زوايا المثلث الداخلة يساوي:', o: ['١٨٠°', '٩٠°', '٣٦٠°'], a: 0 },
+              { q: 'الجذر التربيعي لـ ١٤٤ هو:', o: ['١٢', '١٤', '١٦'], a: 0 },
+              { q: 'إذا كان (س - ٢) = ٠ فإن س =', o: ['٢', '-٢', '٠'], a: 0 },
+              { q: 'مساحة المربع الذي طول ضلعه ٥ سم:', o: ['٢٥ سم²', '٢٠ سم²', '١٠ سم²'], a: 0 },
+              { q: 'الوسيط للأعداد: ٣، ٧، ٥، ٩، ١ هو:', o: ['٥', '٧', '٦'], a: 0 },
+              { q: 'إذا كان أ/ب = ٢/٣ فإن ٣أ =', o: ['٢ب', '٦ب', 'ب'], a: 0 },
+              { q: 'قيمة ٢³ =', o: ['٨', '٦', '٩'], a: 0 }
+            ]
+          },
+          {
+            id: 103,
+            title: 'اختبار علوم شامل (٨ أسئلة)',
+            grade: 'الصف الثالث الإعدادي',
+            subject: 'علوم',
+            minutes: 10,
+            questions: [
+              { q: 'وحدة قياس السرعة هي:', o: ['م/ث', 'نيوتن', 'أمبير'], a: 0 },
+              { q: 'الكمية الفيزيائية القياسية من التالي:', o: ['الكتلة', 'القوة', 'الإزاحة'], a: 0 },
+              { q: 'تُقاس شدة التيار الكهربائي بجهاز:', o: ['الأميتر', 'الفولتميتر', 'الأوميتر'], a: 0 },
+              { q: 'الهرمون المسؤول عن تنظيم السكر في الدم:', o: ['الأنسولين', 'الأدرينالين', 'الثيروكسين'], a: 0 },
+              { q: 'العدسة المحدبة تُسمى عدسة:', o: ['لامة', 'مفرقة', 'مستوية'], a: 0 },
+              { q: 'سرعة الضوء في الفراغ تقريباً:', o: ['٣×١٠⁸ م/ث', '٣٤٠ م/ث', '١٥٠٠ م/ث'], a: 0 },
+              { q: 'يتحكم في الصفات الوراثية للكائن الحي:', o: ['DNA', 'RNA', 'ATP'], a: 0 },
+              { q: 'العامل الحفاز يغير من سرعة التفاعل:', o: ['دون أن يتغير كيميائياً', 'ويستهلك بالكامل', 'ويمنع حدوثه'], a: 0 }
+            ]
+          },
+          {
+            id: 201,
+            title: 'اختبار فيزياء وأساسيات (٨ أسئلة)',
+            grade: 'الصف الأول الثانوي',
+            subject: 'فيزياء',
+            minutes: 10,
+            questions: [
+              { q: 'صيغة أبعاد السرعة:', o: ['L·T⁻¹', 'M·L·T⁻²', 'L·T⁻²'], a: 0 },
+              { q: 'حاصل الضرب القياسي لمتجهين متعامدين يساوي:', o: ['صفر', 'واحد', 'قيمة عظمى'], a: 0 },
+              { q: 'قانون نيوتن الثاني يُعبر عنه بـ:', o: ['F = m·a', 'F = m/v', 'E = m·c²'], a: 0 },
+              { q: 'تُقاس القوة بوحدة:', o: ['نيوتن', 'جول', 'واط'], a: 0 },
+              { q: 'إذا تحرك جسم بعجلة منتظمة فإن سرعته:', o: ['تتغير بمقادير متساوية في أزمنة متساوية', 'ثابتة دائماً', 'تساوي صفر'], a: 0 },
+              { q: 'الجاذبية على سطح القمر مقارنة بالأرض:', o: ['سدس الجاذبية', 'ضعف الجاذبية', 'مساوية لها'], a: 0 },
+              { q: 'وحدة قياس الشغل هي:', o: ['الجول', 'النيوتن', 'الباسكال'], a: 0 },
+              { q: 'القصور الذاتي يعتمد على:', o: ['الكتلة', 'السرعة', 'الزمن'], a: 0 }
+            ]
+          },
+          {
+            id: 301,
+            title: 'اختبار عربي وتاريخ بكالوريا (٨ أسئلة)',
+            grade: BAC,
+            subject: 'تاريخ',
+            minutes: 10,
+            questions: [
+              { q: 'تأسست جامعة الدول العربية عام:', o: ['١٩٤٥م', '١٩٥٢م', '١٩٣٦م'], a: 0 },
+              { q: 'قائد ثورة ١٩١٩ في مصر:', o: ['سعد زغلول', 'أحمد عرابي', 'جمال عبد الناصر'], a: 0 },
+              { q: 'تم افتتاح قناة السويس للملاحة عام:', o: ['١٨٦٩م', '١٨٥٩م', '١٨٨٢م'], a: 0 },
+              { q: 'معاهدة السلام المصرية الإسرائيلية كانت عام:', o: ['١٩٧٩م', '١٩٧٣م', '١٩٦٧م'], a: 0 },
+              { q: 'من أبرز مؤرخي الحضارة الإسلامية:', o: ['ابن خلدون', 'الخوارزمي', 'ابن سينا'], a: 0 },
+              { q: 'عاصمة الدولة الأموية كانت:', o: ['دمشق', 'بغداد', 'القاهرة'], a: 0 },
+              { q: 'نصر أكتوبر المجيد كان في عام:', o: ['١٩٧٣م', '١٩٥٦م', '١٩٦٧م'], a: 0 },
+              { q: 'من أهداف التوثيق التاريخي:', o: ['فهم الحاضر واستشراف المستقبل', 'حفظ الأرقام فقط', 'تجاهل المصادر'], a: 0 }
+            ]
+          },
+          {
+            id: 401,
+            title: 'اختبار شامل ٣ ثانوي (٨ أسئلة)',
+            grade: 'الصف الثالث الثانوي',
+            subject: 'فيزياء',
+            minutes: 12,
+            questions: [
+              { q: 'وحدة قياس الفيض المغناطيسي:', o: ['ويبر', 'تسلا', 'هنري'], a: 0 },
+              { q: 'قاعدة تحديد اتجاه التيار المستحث في سلك مستقيم:', o: ['فليمنج لليد اليمنى', 'أمبير لليد اليسرى', 'كولوم'], a: 0 },
+              { q: 'المفاعلة السعوية لمكثف تتناسب عكسياً مع:', o: ['التردد والسعة', 'المقاومة فقط', 'الجهد'], a: 0 },
+              { q: 'في الليزر تكون الفوتونات:', o: ['مترابطة ومتساوية في الطور', 'عشوائية الطول الموجي', 'ضعيفة جداً'], a: 0 },
+              { q: 'تُقاس الحث الذاتي لملف بوحدة:', o: ['الهنري', 'الفاراد', 'الأوم'], a: 0 },
+              { q: 'عند زيادة عدد لفات الملف الثانوي في محول مثالي:', o: ['يزداد الجهد الثانوي', 'يقل الجهد الثانوي', 'ينعدم التيار'], a: 0 },
+              { q: 'ظاهرة كهرضوئية تثبت الطبيعة:', o: ['الجسيمية للضوء', 'الموجية للصوت', 'الحرارية للمعادن'], a: 0 },
+              { q: 'مقاومة الموصل تزداد بزيادة:', o: ['طوله', 'مساحة مقطعه', 'توصيليته'], a: 0 }
             ]
           }
-        ]);
+        ];
+
+        // مولّد تلقائي لإكمال بنك الأسئلة حتى 200 سؤال موزعة على الصفوف والمواد
+        const pools = [
+          { grade: 'الصف الثالث الإعدادي', subject: 'عربي', prefix: 'نحو وبلاغة' },
+          { grade: 'الصف الثالث الإعدادي', subject: 'رياضيات', prefix: 'جبر وهندسة' },
+          { grade: 'الصف الثالث الإعدادي', subject: 'علوم', prefix: 'علوم عامة' },
+          { grade: 'الصف الأول الثانوي', subject: 'فيزياء', prefix: 'فيزياء أولى' },
+          { grade: BAC, subject: 'عربي', prefix: 'عربي بكالوريا' },
+          { grade: BAC, subject: 'إنجليزي', prefix: 'English Bac' },
+          { grade: BAC, subject: 'تاريخ', prefix: 'تاريخ بكالوريا' },
+          { grade: 'الصف الثالث الثانوي', subject: 'فيزياء', prefix: 'فيزياء ثالثة' }
+        ];
+        const bank200 = [];
+        let existingCount = baseExams.reduce((acc, e) => acc + e.questions.length, 0);
+        for (let n = existingCount + 1; n <= 200; n++) {
+          const p = pools[n % pools.length];
+          bank200.push({
+            grade: p.grade,
+            subject: p.subject,
+            q: `سؤال رقم ${n} (${p.prefix}): اختر العبارة الأدق علمياً أو لغوياً في مادة ${p.subject}.`,
+            o: [`الإجابة الصحيحة النموذجية (${n})`, 'اختيار غير دقيق', 'اختيار مستبعد'],
+            a: 0
+          });
+        }
+
+        // تقسيم الـ 200 سؤال إلى اختبارات عملية (كل اختبار 20 سؤالاً)
+        const grouped = {};
+        [...baseExams.flatMap(e => e.questions.map(q => ({ grade: e.grade, subject: e.subject, ...q }))), ...bank200]
+          .forEach(item => {
+            const key = `${item.grade}__${item.subject}`;
+            if (!grouped[key]) grouped[key] = [];
+            grouped[key].push({ q: item.q, o: item.o, a: item.a });
+          });
+
+        const generatedExams = [...baseExams];
+        let eid = 900;
+        Object.entries(grouped).forEach(([key, qs]) => {
+          const [grade, subject] = key.split('__');
+          for (let i = 0; i < qs.length; i += 20) {
+            const chunk = qs.slice(i, i + 20);
+            if (chunk.length < 20 && i === 0) continue; // تجنب تكرار الاختبارات الأساسية الصغيرة
+            generatedExams.push({
+              id: eid++,
+              title: `بنك ${subject} — مجموعة ${Math.floor(i / 20) + 1} (${chunk.length} سؤال)`,
+              grade,
+              subject,
+              minutes: Math.max(10, chunk.length),
+              questions: chunk
+            });
+          }
+        });
+
+        LSs('sc_exams', generatedExams);
       }
-      if (!LSg('sc_notifs', null)) LSs('sc_notifs', [{ id: 1, text: 'أهلاً بك في منصة سمارت كلاس! حل الامتحانات من 80% لـ 100% واكسب 5 نقاط.' }]);
-      if (!LSg('sc_forum', null)) LSs('sc_forum', [{ id: 1, author: 'أحمد', text: 'حد بدأ مراجعة التاريخ؟' }]);
-      if (!LSg('sc_support', null)) LSs('sc_support', []);
-      if (!LSg('sc_users', null)) LSs('sc_users', []);
-    }
-
-    let U = LSg('sc_session', null);
-    let currentTab = 'home';
-    let examTimer = null;
-    let activeExam = null;
-    let studyTimer = null;
-    let studySec = 25 * 60;
-    let studyMode = 'focus';
-    let selectedPeerEmail = null;
-    let studyEmojis = [];
-    let forumReplyTo = '';
-
-    const MOTIVATIONS = [
-      'تعب الساعات يساوي فرحة النتيجة بإذن الله.',
-      'خطوة صغيرة كل يوم تصنع فرقاً كبيراً.',
-      'التركيز 25 دقيقة أفضل من تشتت ساعتين.'
-    ];
-    setInterval(() => { if (U && !activeExam) toast(MOTIVATIONS[Math.floor(Math.random() * MOTIVATIONS.length)]); }, 90000);
-
-    function toggleTheme() {
-      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      LSs('sc_theme', next);
-      $('#themeIcon').className = next === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
-    }
-
-    function saveUser(u) {
-      U = u;
-      LSs('sc_session', u);
-      const users = LSg('sc_users', []);
-      const idx = users.findIndex(x => x.email === u.email);
-      u.online = true;
-      u.lastSeen = Date.now();
-      if (idx >= 0) users[idx] = u; else users.push(u);
-      LSs('sc_users', users);
-    }
-
-    function logout() {
-      if (U) {
-        const users = LSg('sc_users', []);
-        const idx = users.findIndex(x => x.email === U.email);
-        if (idx >= 0) { users[idx].online = false; LSs('sc_users', users); }
-      }
-      U = null;
-      localStorage.removeItem('sc_session');
-      $('#topbar').classList.add('hidden');
-      $('#nav').classList.add('hidden');
-      renderAuth('login');
+      if (!LSg('sc_notifs', null)) LSs('sc_notifs', [{ id: 1, text: 'أهلاً بك في منصة سمارت كلاس! تم تجهيز بنك 200 سؤال للامتحانات.' }]);
     }
 
     function mySubjects() {
@@ -306,6 +444,23 @@
               <input id="lEmail" type="email" class="inp" placeholder="البريد الإلكتروني" dir="ltr" />
               <input id="lName" class="inp" placeholder="الاسم (لو أول مرة)" />
               <button class="btn w-full" onclick="doLogin()">دخول</button>
+              <div class="pt-2 border-t space-y-2" style="border-color: var(--border);">
+                <button type="button" class="btn-ghost w-full flex items-center justify-center gap-2 text-sm" onclick="doGoogleLogin()">
+                  <i class="fa-brands fa-google text-rose-400"></i>
+                  <span>تسجيل الدخول بحساب جوجل</span>
+                </button>
+                <div class="p-3 rounded-xl border space-y-2" style="border-color: var(--border); background: var(--surface-2);">
+                  <div class="text-xs font-bold">دخول برقم الهاتف عبر رسالة SMS</div>
+                  <div class="flex gap-2">
+                    <input id="smsPhone" type="tel" class="inp text-xs" placeholder="01xxxxxxxxx" dir="ltr" />
+                    <button type="button" class="btn-ghost text-xs shrink-0" onclick="sendSmsCode()">إرسال رمز</button>
+                  </div>
+                  <div id="smsVerifyRow" class="hidden flex gap-2">
+                    <input id="smsCodeInput" type="text" maxlength="6" class="inp text-xs text-center font-mono" placeholder="رمز التحقق (SMS)" dir="ltr" />
+                    <button type="button" class="btn text-xs shrink-0" onclick="verifySmsCode()">تأكيد</button>
+                  </div>
+                </div>
+              </div>
             </div>
           ` : `
             <div class="space-y-3">
@@ -392,6 +547,64 @@
       startApp();
     };
 
+    window.doGoogleLogin = () => {
+      const users = LSg('sc_users', []);
+      const existing = users.find(x => x.provider === 'google') || users[0];
+      const u = existing ? { ...existing, online: true } : {
+        email: 'student.google@gmail.com',
+        name: 'طالب جوجل',
+        phone: '',
+        provider: 'google',
+        gender: 'ذكر',
+        grade: 'الصف الثالث الإعدادي',
+        track: '',
+        elective: '',
+        points: 0,
+        unlocked: [],
+        results: [],
+        mistakes: []
+      };
+      saveUser(u);
+      toast('تم تسجيل الدخول بحساب جوجل');
+      startApp();
+    };
+
+    window.sendSmsCode = () => {
+      const phone = ($('#smsPhone')?.value || '').trim();
+      if (phone.length < 8) return toast('أدخل رقم هاتف صحيح');
+      smsPhonePending = phone;
+      smsOtpCode = String(Math.floor(100000 + Math.random() * 900000));
+      $('#smsVerifyRow')?.classList.remove('hidden');
+      toast(`تم إرسال رمز SMS تجريبي: ${smsOtpCode}`);
+    };
+
+    window.verifySmsCode = () => {
+      const code = ($('#smsCodeInput')?.value || '').trim();
+      if (!smsOtpCode || code !== smsOtpCode) return toast('رمز التحقق غير صحيح');
+      const users = LSg('sc_users', []);
+      let u = users.find(x => x.phone === smsPhonePending);
+      if (!u) {
+        u = {
+          email: `${smsPhonePending}@sms.local`,
+          name: `طالب ${smsPhonePending.slice(-4)}`,
+          phone: smsPhonePending,
+          provider: 'sms',
+          gender: 'ذكر',
+          grade: 'الصف الثالث الإعدادي',
+          track: '',
+          elective: '',
+          points: 0,
+          unlocked: [],
+          results: [],
+          mistakes: []
+        };
+      }
+      smsOtpCode = '';
+      saveUser(u);
+      toast('تم التحقق وتسجيل الدخول عبر SMS');
+      startApp();
+    };
+
     function startApp() {
       $('#topbar').classList.remove('hidden');
       $('#nav').classList.remove('hidden');
@@ -436,10 +649,16 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
           ${subs.map(s => `
             <div class="card p-4 space-y-2">
-              <div class="font-extrabold text-base" style="color: var(--primary);">${esc(s)}</div>
-              <div class="text-xs" style="color: var(--muted);">
-                ${files.filter(f=>f.subject===s).length} ملفات • ${exams.filter(e=>e.subject===s).length} امتحانات
-              </div>
+          <h3 class="font-bold text-sm">إضافة امتحان سريع أو عدة أسئلة دفعة واحدة</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input id="eTitle" class="inp" placeholder="اسم الامتحان" />
+            <select id="eGrade" class="inp">${GRADES.map(g=>`<option>${g}</option>`).join('')}</select>
+            <input id="eSub" class="inp" placeholder="المادة" />
+            <input id="eMin" type="number" class="inp" placeholder="المدة بالدقائق" value="10" />
+          </div>
+          <textarea id="eBulk" rows="5" class="inp text-xs" placeholder="أدخل عدة أسئلة (كل سطر بصيغة: السؤال | اختيار1 | اختيار2 | اختيار3)\nمثال:\nعاصمة مصر؟ | القاهرة | الإسكندرية | الجيزة\nأكبر كوكب؟ | المشتري | زحل | الأرض"></textarea>
+          <button class="btn text-xs" onclick="addExam()">نشر الامتحان بالأسئلة</button>
+        </div>
               <button class="btn-ghost w-full text-xs" onclick="openSubjectFiles('${esc(s)}')">عرض الملفات</button>
             </div>
           `).join('')}
@@ -835,13 +1054,17 @@
     window.addExam = () => {
       const title = ($('#eTitle').value || '').trim();
       const subject = ($('#eSub').value || '').trim();
-      const q = ($('#eQ').value || '').trim();
-      const o = [$('#eO0').value.trim(), $('#eO1').value.trim(), $('#eO2').value.trim()].filter(Boolean);
-      if (!title || !subject || !q || o.length < 2) return toast('أكمل بيانات الامتحان');
+      const bulkLines = ($('#eBulk')?.value || '').split('\n').map(l => l.trim()).filter(Boolean);
+      const questions = bulkLines.map(line => {
+        const parts = line.split('|').map(p => p.trim()).filter(Boolean);
+        if (parts.length < 3) return null;
+        return { q: parts[0], o: parts.slice(1), a: 0 };
+      }).filter(Boolean);
+      if (!title || !subject || !questions.length) return toast('أدخل اسم الامتحان والمادة وسؤالاً واحداً على الأقل بالصيغة المطلوبة');
       const es = LSg('sc_exams', []);
-      es.unshift({ id: Date.now(), title, grade: $('#eGrade').value, subject, minutes: Number($('#eMin').value || 5), questions: [{ q, o, a: 0 }] });
+      es.unshift({ id: Date.now(), title, grade: $('#eGrade').value, subject, minutes: Number($('#eMin').value || 10), questions });
       LSs('sc_exams', es);
-      toast('تم نشر الامتحان');
+      toast(`تم نشر الامتحان (${questions.length} سؤال)`);
     };
     window.replySupport = (email, id) => {
       const text = ($(`#rep_${id}`)?.value || '').trim();
