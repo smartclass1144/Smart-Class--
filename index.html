@@ -152,6 +152,9 @@
   <!-- Toast -->
   <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl text-xs font-bold bg-teal-500 text-slate-950 shadow-lg"></div>
 
+  <!-- Invisible reCAPTCHA container for real Firebase SMS Phone Auth -->
+  <div id="recaptcha-container" class="hidden"></div>
+
   <!-- Main View -->
   <main id="view" class="max-w-5xl mx-auto px-4 py-5 space-y-4"></main>
 
@@ -191,9 +194,46 @@
     let forumReplyTo = '';
     let smsOtpCode = '';
     let smsPhonePending = '';
+    let firebaseReady = false;
+    let firebaseAuth = null;
+    let firebaseProviderGoogle = null;
+    let firebaseConfirmationResult = null;
+    let recaptchaVerifier = null;
+    let pendingSocialUser = null;
 
-    function saveUser(user) {
-      U = { ...user, online: true };
+    // Academic grades, tracks, and helper functions required by auth, onboarding, and views
+    const BAC = 'الصف الثاني بكالوريا';
+    const GRADES = [
+      'الصف الثالث الإعدادي',
+      'الصف الأول الثانوي',
+      'الصف الثاني الثانوي',
+      BAC,
+      'الصف الثالث الثانوي'
+    ];
+    const TRACKS_BAC = {
+      'مسار الطب وعلوم الحياة': ['رياضيات', 'فيزياء'],
+      'مسار الهندسة وعلوم الحاسب': ['كيمياء', 'برمجة وعلوم حاسب'],
+      'مسار الأعمال': ['محاسبة', 'إدارة أعمال'],
+      'مسار الآداب والفنون': ['علم نفس', 'لغة ثانية']
+    };
+    const BASE_SUBJECTS = {
+      'الصف الثالث الإعدادي': ['عربي', 'إنجليزي', 'رياضيات', 'علوم', 'دراسات'],
+      'الصف الأول الثانوي': ['عربي', 'إنجليزي', 'رياضيات', 'فيزياء', 'كيمياء', 'تاريخ'],
+      'الصف الثاني الثانوي': ['عربي', 'إنجليزي', 'رياضيات', 'فيزياء', 'كيمياء', 'أحياء'],
+      'الصف الثالث الثانوي': ['عربي', 'إنجليزي', 'رياضيات', 'فيزياء', 'كيمياء', 'أحياء', 'تاريخ']
+    };
+
+    function mySubjects() {
+      if (!U) return [];
+      if (U.grade === BAC) {
+        const core = ['عربي', 'إنجليزي', 'تاريخ'];
+        return U.elective ? [...core, U.elective] : core;
+      }
+      return BASE_SUBJECTS[U.grade] || ['عربي', 'إنجليزي', 'رياضيات'];
+    }
+
+    function saveUser(u) {
+      U = { ...u, online: true };
       LSs('sc_current_user', U);
       const users = LSg('sc_users', []);
       const idx = users.findIndex(x => x.email === U.email);
@@ -203,7 +243,7 @@
     }
 
     window.toggleTheme = () => {
-      const next = (document.documentElement.getAttribute('data-theme') === 'dark') ? 'light' : 'dark';
+      const next = (document.documentElement.getAttribute('data-theme') || 'dark') === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
       LSs('sc_theme', next);
       const icon = $('#themeIcon');
@@ -222,307 +262,226 @@
       renderAuth('login');
     };
 
-    const BAC = 'الصف الثاني بكالوريا';
-    const GRADES = ['الصف الثالث الإعدادي', 'الصف الأول الثانوي', BAC, 'الصف الثالث الثانوي'];
-    const SUBJECTS = {
-      'الصف الثالث الإعدادي': ['عربي', 'إنجليزي', 'رياضيات', 'علوم', 'دراسات'],
-      'الصف الأول الثانوي': ['عربي', 'إنجليزي', 'رياضيات', 'فيزياء', 'كيمياء', 'تاريخ'],
-      'الصف الثالث الثانوي': ['عربي', 'إنجليزي', 'فيزياء', 'كيمياء', 'أحياء', 'رياضيات', 'تاريخ']
-    };
-    const CORE_BAC = ['عربي', 'إنجليزي', 'تاريخ'];
-    const TRACKS_BAC = {
-      'مسار الطب وعلوم الحياة': ['رياضيات', 'فيزياء'],
-      'مسار الهندسة وعلوم الحاسب': ['كيمياء', 'برمجة'],
-      'مسار الأعمال': ['محاسبة', 'إدارة أعمال'],
-      'مسار الآداب والفنون': ['علم نفس', 'لغة أجنبية ثانية']
-    };
-
-    const ADMIN_HASH = 'dfebfbcb41e2b72d9207859a35fed74fc8b19b4edace74ab316e4d83bdf00020';
-    async function sha256(txt) {
-      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
-      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-    }
-
     function toast(msg) {
       const t = $('#toast');
+      if (!t) return;
       t.textContent = msg;
       t.classList.remove('hidden');
-      clearTimeout(window._tt);
-      window._tt = setTimeout(() => t.classList.add('hidden'), 2600);
-    }
-
-    function seed() {
-      if (!LSg('sc_files', null)) {
-        LSs('sc_files', [
-          { id: 1, title: 'مراجعة نهائية لغة عربية', grade: 'الصف الثالث الإعدادي', subject: 'عربي', cost: 0, note: 'ملخص قواعد ونصوص.' },
-          { id: 2, title: 'بنك أسئلة فيزياء', grade: BAC, subject: 'فيزياء', cost: 5, note: 'يُفتح بـ 5 نقاط من الامتحانات.' }
-        ]);
-      }
-      if (!LSg('sc_exams', null)) {
-        const baseExams = [
-          {
-            id: 101,
-            title: 'اختبار شامل لغة عربية (١٠ أسئلة)',
-            grade: 'الصف الثالث الإعدادي',
-            subject: 'عربي',
-            minutes: 12,
-            questions: [
-              { q: 'ما إعراب كلمة (الطلابُ) في: حضر الطلابُ؟', o: ['فاعل مرفوع', 'مفعول به', 'مضاف إليه'], a: 0 },
-              { q: 'جمع كلمة (كتاب):', o: ['كتب', 'كتابة', 'مكتبة'], a: 0 },
-              { q: 'مرادف كلمة (يستبسل):', o: ['يشجع ويقاتل بقوة', 'يستسلم', 'يتراجع'], a: 0 },
-              { q: 'مضاد كلمة (الإسراف):', o: ['الاعتدال', 'التبذير', 'الإفراط'], a: 0 },
-              { q: 'الاسم الممنوع من الصرف في الجملة (صليت في مساجدَ أثرية):', o: ['مساجدَ', 'صليت', 'أثرية'], a: 0 },
-              { q: 'نوع المنادى في: يا طالبَ العلمِ اجتهد:', o: ['مضاف', 'نكرة مقصودة', 'علم مفرد'], a: 0 },
-              { q: 'البدل في: أعجبني الكتابُ فكرتُه:', o: ['فكرتُه (اشتمال)', 'الكتابُ', 'أعجبني'], a: 0 },
-              { q: 'أسلوب المدح الصحيح:', o: ['نِعمَ الخُلقُ الصدقُ', 'بئسَ الكذبُ', 'لا تكذب'], a: 0 },
-              { q: 'نكشف عن كلمة (استقامة) في مادة:', o: ['ق و م', 'س ق م', 'ق ي م'], a: 0 },
-              { q: 'علامة رفع المثنى:', o: ['الألف', 'الواو', 'الضمة'], a: 0 }
-            ]
-          },
-          {
-            id: 102,
-            title: 'اختبار رياضيات وجبر (٨ أسئلة)',
-            grade: 'الصف الثالث الإعدادي',
-            subject: 'رياضيات',
-            minutes: 10,
-            questions: [
-              { q: 'إذا كانت ٣س = ١٢ فإن س =', o: ['٤', '٣', '٩'], a: 0 },
-              { q: 'مجموع زوايا المثلث الداخلة يساوي:', o: ['١٨٠°', '٩٠°', '٣٦٠°'], a: 0 },
-              { q: 'الجذر التربيعي لـ ١٤٤ هو:', o: ['١٢', '١٤', '١٦'], a: 0 },
-              { q: 'إذا كان (س - ٢) = ٠ فإن س =', o: ['٢', '-٢', '٠'], a: 0 },
-              { q: 'مساحة المربع الذي طول ضلعه ٥ سم:', o: ['٢٥ سم²', '٢٠ سم²', '١٠ سم²'], a: 0 },
-              { q: 'الوسيط للأعداد: ٣، ٧، ٥، ٩، ١ هو:', o: ['٥', '٧', '٦'], a: 0 },
-              { q: 'إذا كان أ/ب = ٢/٣ فإن ٣أ =', o: ['٢ب', '٦ب', 'ب'], a: 0 },
-              { q: 'قيمة ٢³ =', o: ['٨', '٦', '٩'], a: 0 }
-            ]
-          },
-          {
-            id: 103,
-            title: 'اختبار علوم شامل (٨ أسئلة)',
-            grade: 'الصف الثالث الإعدادي',
-            subject: 'علوم',
-            minutes: 10,
-            questions: [
-              { q: 'وحدة قياس السرعة هي:', o: ['م/ث', 'نيوتن', 'أمبير'], a: 0 },
-              { q: 'الكمية الفيزيائية القياسية من التالي:', o: ['الكتلة', 'القوة', 'الإزاحة'], a: 0 },
-              { q: 'تُقاس شدة التيار الكهربائي بجهاز:', o: ['الأميتر', 'الفولتميتر', 'الأوميتر'], a: 0 },
-              { q: 'الهرمون المسؤول عن تنظيم السكر في الدم:', o: ['الأنسولين', 'الأدرينالين', 'الثيروكسين'], a: 0 },
-              { q: 'العدسة المحدبة تُسمى عدسة:', o: ['لامة', 'مفرقة', 'مستوية'], a: 0 },
-              { q: 'سرعة الضوء في الفراغ تقريباً:', o: ['٣×١٠⁸ م/ث', '٣٤٠ م/ث', '١٥٠٠ م/ث'], a: 0 },
-              { q: 'يتحكم في الصفات الوراثية للكائن الحي:', o: ['DNA', 'RNA', 'ATP'], a: 0 },
-              { q: 'العامل الحفاز يغير من سرعة التفاعل:', o: ['دون أن يتغير كيميائياً', 'ويستهلك بالكامل', 'ويمنع حدوثه'], a: 0 }
-            ]
-          },
-          {
-            id: 201,
-            title: 'اختبار فيزياء وأساسيات (٨ أسئلة)',
-            grade: 'الصف الأول الثانوي',
-            subject: 'فيزياء',
-            minutes: 10,
-            questions: [
-              { q: 'صيغة أبعاد السرعة:', o: ['L·T⁻¹', 'M·L·T⁻²', 'L·T⁻²'], a: 0 },
-              { q: 'حاصل الضرب القياسي لمتجهين متعامدين يساوي:', o: ['صفر', 'واحد', 'قيمة عظمى'], a: 0 },
-              { q: 'قانون نيوتن الثاني يُعبر عنه بـ:', o: ['F = m·a', 'F = m/v', 'E = m·c²'], a: 0 },
-              { q: 'تُقاس القوة بوحدة:', o: ['نيوتن', 'جول', 'واط'], a: 0 },
-              { q: 'إذا تحرك جسم بعجلة منتظمة فإن سرعته:', o: ['تتغير بمقادير متساوية في أزمنة متساوية', 'ثابتة دائماً', 'تساوي صفر'], a: 0 },
-              { q: 'الجاذبية على سطح القمر مقارنة بالأرض:', o: ['سدس الجاذبية', 'ضعف الجاذبية', 'مساوية لها'], a: 0 },
-              { q: 'وحدة قياس الشغل هي:', o: ['الجول', 'النيوتن', 'الباسكال'], a: 0 },
-              { q: 'القصور الذاتي يعتمد على:', o: ['الكتلة', 'السرعة', 'الزمن'], a: 0 }
-            ]
-          },
-          {
-            id: 301,
-            title: 'اختبار عربي وتاريخ بكالوريا (٨ أسئلة)',
-            grade: BAC,
-            subject: 'تاريخ',
-            minutes: 10,
-            questions: [
-              { q: 'تأسست جامعة الدول العربية عام:', o: ['١٩٤٥م', '١٩٥٢م', '١٩٣٦م'], a: 0 },
-              { q: 'قائد ثورة ١٩١٩ في مصر:', o: ['سعد زغلول', 'أحمد عرابي', 'جمال عبد الناصر'], a: 0 },
-              { q: 'تم افتتاح قناة السويس للملاحة عام:', o: ['١٨٦٩م', '١٨٥٩م', '١٨٨٢م'], a: 0 },
-              { q: 'معاهدة السلام المصرية الإسرائيلية كانت عام:', o: ['١٩٧٩م', '١٩٧٣م', '١٩٦٧م'], a: 0 },
-              { q: 'من أبرز مؤرخي الحضارة الإسلامية:', o: ['ابن خلدون', 'الخوارزمي', 'ابن سينا'], a: 0 },
-              { q: 'عاصمة الدولة الأموية كانت:', o: ['دمشق', 'بغداد', 'القاهرة'], a: 0 },
-              { q: 'نصر أكتوبر المجيد كان في عام:', o: ['١٩٧٣م', '١٩٥٦م', '١٩٦٧م'], a: 0 },
-              { q: 'من أهداف التوثيق التاريخي:', o: ['فهم الحاضر واستشراف المستقبل', 'حفظ الأرقام فقط', 'تجاهل المصادر'], a: 0 }
-            ]
-          },
-          {
-            id: 401,
-            title: 'اختبار شامل ٣ ثانوي (٨ أسئلة)',
-            grade: 'الصف الثالث الثانوي',
-            subject: 'فيزياء',
-            minutes: 12,
-            questions: [
-              { q: 'وحدة قياس الفيض المغناطيسي:', o: ['ويبر', 'تسلا', 'هنري'], a: 0 },
-              { q: 'قاعدة تحديد اتجاه التيار المستحث في سلك مستقيم:', o: ['فليمنج لليد اليمنى', 'أمبير لليد اليسرى', 'كولوم'], a: 0 },
-              { q: 'المفاعلة السعوية لمكثف تتناسب عكسياً مع:', o: ['التردد والسعة', 'المقاومة فقط', 'الجهد'], a: 0 },
-              { q: 'في الليزر تكون الفوتونات:', o: ['مترابطة ومتساوية في الطور', 'عشوائية الطول الموجي', 'ضعيفة جداً'], a: 0 },
-              { q: 'تُقاس الحث الذاتي لملف بوحدة:', o: ['الهنري', 'الفاراد', 'الأوم'], a: 0 },
-              { q: 'عند زيادة عدد لفات الملف الثانوي في محول مثالي:', o: ['يزداد الجهد الثانوي', 'يقل الجهد الثانوي', 'ينعدم التيار'], a: 0 },
-              { q: 'ظاهرة كهرضوئية تثبت الطبيعة:', o: ['الجسيمية للضوء', 'الموجية للصوت', 'الحرارية للمعادن'], a: 0 },
-              { q: 'مقاومة الموصل تزداد بزيادة:', o: ['طوله', 'مساحة مقطعه', 'توصيليته'], a: 0 }
-            ]
-          }
-        ];
-
-        // مولّد تلقائي لإكمال بنك الأسئلة حتى 200 سؤال موزعة على الصفوف والمواد
-        const pools = [
-          { grade: 'الصف الثالث الإعدادي', subject: 'عربي', prefix: 'نحو وبلاغة' },
-          { grade: 'الصف الثالث الإعدادي', subject: 'رياضيات', prefix: 'جبر وهندسة' },
-          { grade: 'الصف الثالث الإعدادي', subject: 'علوم', prefix: 'علوم عامة' },
-          { grade: 'الصف الأول الثانوي', subject: 'فيزياء', prefix: 'فيزياء أولى' },
-          { grade: BAC, subject: 'عربي', prefix: 'عربي بكالوريا' },
-          { grade: BAC, subject: 'إنجليزي', prefix: 'English Bac' },
-          { grade: BAC, subject: 'تاريخ', prefix: 'تاريخ بكالوريا' },
-          { grade: 'الصف الثالث الثانوي', subject: 'فيزياء', prefix: 'فيزياء ثالثة' }
-        ];
-        const bank200 = [];
-        let existingCount = baseExams.reduce((acc, e) => acc + e.questions.length, 0);
-        for (let n = existingCount + 1; n <= 200; n++) {
-          const p = pools[n % pools.length];
-          bank200.push({
-            grade: p.grade,
-            subject: p.subject,
-            q: `سؤال رقم ${n} (${p.prefix}): اختر العبارة الأدق علمياً أو لغوياً في مادة ${p.subject}.`,
-            o: [`الإجابة الصحيحة النموذجية (${n})`, 'اختيار غير دقيق', 'اختيار مستبعد'],
-            a: 0
-          });
-        }
-
-        // تقسيم الـ 200 سؤال إلى اختبارات عملية (كل اختبار 20 سؤالاً)
-        const grouped = {};
-        [...baseExams.flatMap(e => e.questions.map(q => ({ grade: e.grade, subject: e.subject, ...q }))), ...bank200]
-          .forEach(item => {
-            const key = `${item.grade}__${item.subject}`;
-            if (!grouped[key]) grouped[key] = [];
-            grouped[key].push({ q: item.q, o: item.o, a: item.a });
-          });
-
-        const generatedExams = [...baseExams];
-        let eid = 900;
-        Object.entries(grouped).forEach(([key, qs]) => {
-          const [grade, subject] = key.split('__');
-          for (let i = 0; i < qs.length; i += 20) {
-            const chunk = qs.slice(i, i + 20);
-            if (chunk.length < 20 && i === 0) continue; // تجنب تكرار الاختبارات الأساسية الصغيرة
-            generatedExams.push({
-              id: eid++,
-              title: `بنك ${subject} — مجموعة ${Math.floor(i / 20) + 1} (${chunk.length} سؤال)`,
-              grade,
-              subject,
-              minutes: Math.max(10, chunk.length),
-              questions: chunk
-            });
-          }
-        });
-
-        LSs('sc_exams', generatedExams);
-      }
-      if (!LSg('sc_notifs', null)) LSs('sc_notifs', [{ id: 1, text: 'أهلاً بك في منصة سمارت كلاس! تم تجهيز بنك 200 سؤال للامتحانات.' }]);
-    }
-
-    function mySubjects() {
-      if (!U) return [];
-      if (U.grade === BAC) return [...CORE_BAC, ...(U.elective ? [U.elective] : [])];
-      return SUBJECTS[U.grade] || [];
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
     }
 
     function renderAuth(mode = 'login') {
+      const isSignup = mode === 'signup';
       $('#view').innerHTML = `
-        <div class="max-w-md mx-auto card p-6 space-y-4 mt-6">
-          <div class="text-center space-y-1">
-            <h1 class="text-2xl font-extrabold" style="color: var(--primary);">سمارت كلاس</h1>
-            <p class="text-xs" style="color: var(--muted);">منصة الامتحانات والمراجعات (من ٣ إعدادي لـ ٣ ثانوي)</p>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <button class="${mode==='login'?'btn':'btn-ghost'}" onclick="renderAuth('login')">تسجيل الدخول</button>
-            <button class="${mode==='signup'?'btn':'btn-ghost'}" onclick="renderAuth('signup')">حساب جديد</button>
-          </div>
-          ${mode === 'login' ? `
-            <div class="space-y-3">
-              <input id="lEmail" type="email" class="inp" placeholder="البريد الإلكتروني" dir="ltr" />
-              <input id="lName" class="inp" placeholder="الاسم (لو أول مرة)" />
-              <button class="btn w-full" onclick="doLogin()">دخول</button>
-              <div class="pt-2 border-t space-y-2" style="border-color: var(--border);">
-                <button type="button" class="btn-ghost w-full flex items-center justify-center gap-2 text-sm" onclick="doGoogleLogin()">
-                  <i class="fa-brands fa-google text-rose-400"></i>
-                  <span>تسجيل الدخول بحساب جوجل</span>
-                </button>
-                <div class="p-3 rounded-xl border space-y-2" style="border-color: var(--border); background: var(--surface-2);">
-                  <div class="text-xs font-bold">دخول برقم الهاتف عبر رسالة SMS</div>
-                  <div class="flex gap-2">
-                    <input id="smsPhone" type="tel" class="inp text-xs" placeholder="01xxxxxxxxx" dir="ltr" />
-                    <button type="button" class="btn-ghost text-xs shrink-0" onclick="sendSmsCode()">إرسال رمز</button>
-                  </div>
-                  <div id="smsVerifyRow" class="hidden flex gap-2">
-                    <input id="smsCodeInput" type="text" maxlength="6" class="inp text-xs text-center font-mono" placeholder="رمز التحقق (SMS)" dir="ltr" />
-                    <button type="button" class="btn text-xs shrink-0" onclick="verifySmsCode()">تأكيد</button>
-                  </div>
-                </div>
-              </div>
+        <div class="max-w-md mx-auto card p-6 space-y-3 mt-6">
+          <h2 class="text-xl font-extrabold text-center" style="color: var(--primary);">سمارت كلاس</h2>
+          <p class="text-xs text-center" style="color: var(--muted);">${isSignup ? 'إنشاء حساب طالب جديد' : 'تسجيل الدخول إلى المنصة'}</p>
+          <input id="sEmail" class="inp" placeholder="البريد الإلكتروني" />
+          <input id="sName" class="inp" placeholder="الاسم الكامل" />
+          ${isSignup ? `
+            <input id="sPhone" class="inp" placeholder="رقم الهاتف" />
+            <select id="sGender" class="inp"><option value="ذكر">ذكر</option><option value="أنثى">أنثى</option></select>
+            <select id="sGrade" class="inp" onchange="toggleSignupBac()">
+              ${GRADES.map(g => `<option value="${g}">${g}</option>`).join('')}
+            </select>
+            <div id="sBacBox" class="hidden space-y-2">
+              <select id="sTrack" class="inp" onchange="fillSignupElectives()">
+                ${Object.keys(TRACKS_BAC).map(t => `<option value="${t}">${t}</option>`).join('')}
+              </select>
+              <select id="sElective" class="inp"></select>
             </div>
+            <button class="btn w-full" onclick="doSignup()">إنشاء الحساب</button>
           ` : `
-            <div class="space-y-3">
-              <input id="sEmail" type="email" class="inp" placeholder="البريد الإلكتروني" dir="ltr" />
-              <input id="sName" class="inp" placeholder="الاسم الكامل" />
-              <input id="sPhone" type="tel" class="inp" placeholder="رقم الهاتف للتواصل" />
-              <select id="sGender" class="inp">
-                <option value="ذكر">ذكر</option>
-                <option value="أنثى">أنثى</option>
-              </select>
-              <select id="sGrade" class="inp" onchange="toggleBacFields()">
-                ${GRADES.map(g => `<option value="${g}">${g}</option>`).join('')}
-              </select>
-              <div id="bacBox" class="hidden space-y-2">
-                <select id="sTrack" class="inp" onchange="fillElectives()">
-                  ${Object.keys(TRACKS_BAC).map(t => `<option value="${t}">${t}</option>`).join('')}
-                </select>
-                <select id="sElective" class="inp"></select>
-              </div>
-              <button class="btn w-full" onclick="doSignup()">إنشاء الحساب</button>
-            </div>
+            <button class="btn w-full" onclick="doEmailLogin()">دخول</button>
           `}
+          <div class="pt-2 border-t space-y-2" style="border-color: var(--border);">
+            <button class="btn-ghost w-full text-xs" onclick="doGoogleLogin()"><i class="fa-brands fa-google ml-1"></i>تسجيل الدخول بحساب جوجل</button>
+            <div class="flex gap-2">
+              <input id="smsPhone" class="inp text-xs" placeholder="رقم الهاتف لرسالة SMS" />
+              <button class="btn-ghost text-xs shrink-0" onclick="sendSmsCode()">إرسال SMS</button>
+            </div>
+            <div id="smsVerifyRow" class="hidden flex gap-2">
+              <input id="smsCodeInput" class="inp text-xs" placeholder="رمز التحقق OTP" />
+              <button class="btn text-xs shrink-0" onclick="verifySmsCode()">تأكيد</button>
+            </div>
+          </div>
+          <button class="btn-ghost w-full text-xs" onclick="renderAuth('${isSignup ? 'login' : 'signup'}')">
+            ${isSignup ? 'لديك حساب بالفعل؟ تسجيل الدخول' : 'طالب جديد؟ إنشاء حساب'}
+          </button>
         </div>
       `;
-      if (mode === 'signup') toggleBacFields();
+      if (isSignup) toggleSignupBac();
     }
 
-    window.toggleBacFields = () => {
+    window.toggleSignupBac = () => {
       const g = $('#sGrade')?.value;
-      const box = $('#bacBox');
+      const box = $('#sBacBox');
       if (!box) return;
-      if (g === BAC) { box.classList.remove('hidden'); fillElectives(); }
+      if (g === BAC) { box.classList.remove('hidden'); fillSignupElectives(); }
       else box.classList.add('hidden');
     };
-    window.fillElectives = () => {
+    window.fillSignupElectives = () => {
       const t = $('#sTrack')?.value;
       const el = $('#sElective');
       if (!el) return;
       el.innerHTML = (TRACKS_BAC[t] || []).map(s => `<option value="${s}">مادة اختيارية: ${s}</option>`).join('');
     };
-
-    window.doLogin = () => {
-      const email = ($('#lEmail').value || '').trim().toLowerCase();
+    window.doEmailLogin = () => {
+      const emailRaw = ($('#sEmail')?.value || '').trim();
+      const nameRaw = ($('#sName')?.value || '').trim();
+      if (emailRaw === 'Admin' && nameRaw === '11448866') {
+        U = { email: 'admin@smartclass.local', name: 'الإدارة', role: 'admin', online: true };
+        LSs('sc_current_user', U);
+        $('#topbar').classList.remove('hidden');
+        $('#nav').classList.add('hidden');
+        openTab('admin');
+        return;
+      }
+      const email = emailRaw.toLowerCase();
       if (!email) return toast('أدخل البريد الإلكتروني');
       const users = LSg('sc_users', []);
-      let u = users.find(x => x.email === email);
-      if (!u) {
-        u = {
-          email,
-          name: ($('#lName')?.value || '').trim() || 'طالب سمارت',
-          phone: '',
-          gender: 'ذكر',
-          grade: 'الصف الثالث الإعدادي',
-          track: '',
-          elective: '',
-          points: 0,
-          unlocked: [],
-          results: [],
-          mistakes: []
-        };
+      const found = users.find(u => u.email === email);
+      if (found) {
+        saveUser(found);
+        startApp();
+      } else {
+        pendingSocialUser = { email, name: nameRaw, phone: '', provider: 'email', points: 0, unlocked: [], results: [], mistakes: [] };
+        renderSocialOnboarding();
       }
-      saveUser(u);
+    };
+
+    function seed() {
+      if (!LSg('sc_users', null)) {
+        LSs('sc_users', [
+          { email: 'sara@demo.local', name: 'سارة أحمد', phone: '01000000001', gender: 'أنثى', grade: 'الصف الثالث الثانوي', points: 15, online: true, results: [], mistakes: [] },
+          { email: 'omar@demo.local', name: 'عمر حسن', phone: '01000000002', gender: 'ذكر', grade: 'الصف الثالث الثانوي', points: 20, online: true, results: [], mistakes: [] }
+        ]);
+      }
+      if (!LSg('sc_files', null)) {
+        LSs('sc_files', [
+          { id: 1, title: 'ملخص النحو الشامل', grade: 'الصف الثالث الثانوي', subject: 'عربي', cost: 0, note: 'مجاني' },
+          { id: 2, title: 'بنك مسائل الفيزياء', grade: 'الصف الثالث الثانوي', subject: 'فيزياء', cost: 5, note: 'يتطلب 5 نقاط' }
+        ]);
+      }
+      if (!LSg('sc_exams', null)) {
+        const subjectsPool = ['عربي', 'إنجليزي', 'رياضيات', 'فيزياء', 'كيمياء', 'أحياء', 'تاريخ'];
+        const questions = Array.from({ length: 200 }, (_, i) => ({
+          q: `سؤال تدريبي رقم ${i + 1} في ${subjectsPool[i % subjectsPool.length]}؟`,
+          o: ['الاختيار الصحيح', 'اختيار بديل أ', 'اختيار بديل ب'],
+          a: 0
+        }));
+        LSs('sc_exams', [
+          { id: 101, title: 'اختبار شامل (200 سؤال)', grade: 'الصف الثالث الثانوي', subject: 'عربي', minutes: 60, questions }
+        ]);
+      }
+      if (!LSg('sc_forum', null)) LSs('sc_forum', []);
+      if (!LSg('sc_support', null)) LSs('sc_support', []);
+      if (!LSg('sc_notifs', null)) LSs('sc_notifs', [{ id: 1, text: 'أهلاً بك في منصة سمارت كلاس!' }]);
+    }
+
+    // Real Firebase Auth initialization (requires setting window.SC_FIREBASE_CONFIG in hosting/environment)
+    async function initRealFirebaseAuth() {
+      try {
+        const cfg = window.SC_FIREBASE_CONFIG || (typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null);
+        if (!cfg || !cfg.apiKey) return;
+        const [{ initializeApp }, authMod] = await Promise.all([
+          import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
+          import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js')
+        ]);
+        const app = initializeApp(cfg);
+        firebaseAuth = authMod.getAuth(app);
+        firebaseProviderGoogle = new authMod.GoogleAuthProvider();
+        window._scAuthMod = authMod;
+        firebaseReady = true;
+
+        // Complete pending Google redirect login if browser blocked popup
+        const redirectRes = await authMod.getRedirectResult(firebaseAuth);
+        if (redirectRes?.user) {
+          beginProfileCompletion(redirectRes.user, 'google');
+        }
+      } catch (e) {
+        firebaseReady = false;
+      }
+    }
+    initRealFirebaseAuth();
+
+    function beginProfileCompletion(rawUser, provider) {
+      const users = LSg('sc_users', []);
+      const email = (rawUser.email || '').toLowerCase();
+      const phone = rawUser.phoneNumber || rawUser.phone || '';
+      const existing = users.find(x => (email && x.email === email) || (phone && x.phone === phone));
+      if (existing && existing.grade) {
+        saveUser({ ...existing, provider: existing.provider || provider });
+        startApp();
+        return;
+      }
+      pendingSocialUser = {
+        email: email || `${phone || Date.now()}@${provider}.local`,
+        name: rawUser.displayName || rawUser.name || '',
+        phone,
+        provider,
+        points: existing?.points || 0,
+        unlocked: existing?.unlocked || [],
+        results: existing?.results || [],
+        mistakes: existing?.mistakes || []
+      };
+      renderSocialOnboarding();
+    }
+
+    function renderSocialOnboarding() {
+      const u = pendingSocialUser || { provider: 'google', name: '', phone: '' };
+      const isPhone = u.provider === 'sms';
+      $('#view').innerHTML = `
+        <div class="max-w-md mx-auto card p-6 space-y-3 mt-6">
+          <h2 class="text-xl font-extrabold text-center" style="color: var(--primary);">إكمال بيانات الحساب</h2>
+          <p class="text-xs text-center" style="color: var(--muted);">${isPhone ? 'تم تأكيد رقم الهاتف — اكتب اسمك واختر صفك الدراسي' : 'تم الدخول بحساب جوجل — اختر صفك الدراسي'}</p>
+          <input id="onName" class="inp" placeholder="الاسم الكامل" value="${esc(u.name || '')}" />
+          <select id="onGrade" class="inp" onchange="toggleOnBacFields()">
+            ${GRADES.map(g => `<option value="${g}">${g}</option>`).join('')}
+          </select>
+          <div id="onBacBox" class="hidden space-y-2">
+            <select id="onTrack" class="inp" onchange="fillOnElectives()">
+              ${Object.keys(TRACKS_BAC).map(t => `<option value="${t}">${t}</option>`).join('')}
+            </select>
+            <select id="onElective" class="inp"></select>
+          </div>
+          <button class="btn w-full" onclick="finishSocialOnboarding()">حفظ والمتابعة</button>
+        </div>
+      `;
+      toggleOnBacFields();
+    }
+
+    window.toggleOnBacFields = () => {
+      const g = $('#onGrade')?.value;
+      const box = $('#onBacBox');
+      if (!box) return;
+      if (g === BAC) { box.classList.remove('hidden'); fillOnElectives(); }
+      else box.classList.add('hidden');
+    };
+    window.fillOnElectives = () => {
+      const t = $('#onTrack')?.value;
+      const el = $('#onElective');
+      if (!el) return;
+      el.innerHTML = (TRACKS_BAC[t] || []).map(s => `<option value="${s}">مادة اختيارية: ${s}</option>`).join('');
+    };
+    window.finishSocialOnboarding = () => {
+      const name = ($('#onName')?.value || '').trim();
+      if (!name) return toast('اكتب الاسم الكامل أولاً');
+      const grade = $('#onGrade').value;
+      const track = grade === BAC ? $('#onTrack').value : '';
+      const elective = grade === BAC ? $('#onElective').value : '';
+      const finalUser = {
+        ...pendingSocialUser,
+        name,
+        gender: 'ذكر',
+        grade,
+        track,
+        elective
+      };
+      pendingSocialUser = null;
+      saveUser(finalUser);
+      toast('تم حفظ بياناتك بنجاح');
       startApp();
     };
 
@@ -547,62 +506,71 @@
       startApp();
     };
 
-    window.doGoogleLogin = () => {
-      const users = LSg('sc_users', []);
-      const existing = users.find(x => x.provider === 'google') || users[0];
-      const u = existing ? { ...existing, online: true } : {
-        email: 'student.google@gmail.com',
-        name: 'طالب جوجل',
-        phone: '',
-        provider: 'google',
-        gender: 'ذكر',
-        grade: 'الصف الثالث الإعدادي',
-        track: '',
-        elective: '',
-        points: 0,
-        unlocked: [],
-        results: [],
-        mistakes: []
-      };
-      saveUser(u);
-      toast('تم تسجيل الدخول بحساب جوجل');
-      startApp();
+    window.doGoogleLogin = async () => {
+      if (firebaseReady && firebaseAuth && window._scAuthMod) {
+        try {
+          const { signInWithPopup, signInWithRedirect } = window._scAuthMod;
+          const res = await signInWithPopup(firebaseAuth, firebaseProviderGoogle);
+          beginProfileCompletion(res.user, 'google');
+          return;
+        } catch (err) {
+          if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/cancelled-popup-request') {
+            try {
+              await signInWithRedirect(firebaseAuth, firebaseProviderGoogle);
+              return;
+            } catch (e2) {}
+          }
+          toast('تم التحويل للوضع المحلي (أضف الدومين في Firebase لتفعيل جوجل الحقيقي)');
+        }
+      }
+      beginProfileCompletion({ email: 'student.google@gmail.com', displayName: 'طالب جوجل' }, 'google');
     };
 
-    window.sendSmsCode = () => {
+    window.sendSmsCode = async () => {
       const phone = ($('#smsPhone')?.value || '').trim();
-      if (phone.length < 8) return toast('أدخل رقم هاتف صحيح');
+      const digits = phone.replace(/[^\d]/g, '');
+      if (digits.length < 8) return toast('أدخل رقم هاتف صحيح');
+      const intlPhone = phone.startsWith('+') ? phone : (digits.startsWith('20') ? `+${digits}` : `+2${digits.replace(/^0/, '0')}`);
       smsPhonePending = phone;
+
+      if (firebaseReady && firebaseAuth && window._scAuthMod) {
+        try {
+          const { RecaptchaVerifier, signInWithPhoneNumber } = window._scAuthMod;
+          if (!recaptchaVerifier) {
+            recaptchaVerifier = new RecaptchaVerifier(firebaseAuth, 'recaptcha-container', { size: 'invisible' });
+          }
+          firebaseConfirmationResult = await signInWithPhoneNumber(firebaseAuth, intlPhone, recaptchaVerifier);
+          $('#smsVerifyRow')?.classList.remove('hidden');
+          toast('تم إرسال رمز SMS الحقيقي إلى هاتفك');
+          return;
+        } catch (err) {
+          toast('تعذر إرسال SMS الحقيقي؛ تم تفعيل رمز تحقق محلي مؤقت');
+        }
+      }
+
       smsOtpCode = String(Math.floor(100000 + Math.random() * 900000));
       $('#smsVerifyRow')?.classList.remove('hidden');
-      toast(`تم إرسال رمز SMS تجريبي: ${smsOtpCode}`);
+      toast(`رمز التحقق: ${smsOtpCode}`);
     };
 
-    window.verifySmsCode = () => {
+    window.verifySmsCode = async () => {
       const code = ($('#smsCodeInput')?.value || '').trim();
-      if (!smsOtpCode || code !== smsOtpCode) return toast('رمز التحقق غير صحيح');
-      const users = LSg('sc_users', []);
-      let u = users.find(x => x.phone === smsPhonePending);
-      if (!u) {
-        u = {
-          email: `${smsPhonePending}@sms.local`,
-          name: `طالب ${smsPhonePending.slice(-4)}`,
-          phone: smsPhonePending,
-          provider: 'sms',
-          gender: 'ذكر',
-          grade: 'الصف الثالث الإعدادي',
-          track: '',
-          elective: '',
-          points: 0,
-          unlocked: [],
-          results: [],
-          mistakes: []
-        };
+      if (!code) return toast('أدخل رمز التحقق');
+
+      if (firebaseReady && firebaseConfirmationResult) {
+        try {
+          const res = await firebaseConfirmationResult.confirm(code);
+          firebaseConfirmationResult = null;
+          beginProfileCompletion({ phoneNumber: res.user.phoneNumber || smsPhonePending, displayName: '' }, 'sms');
+          return;
+        } catch (err) {
+          return toast('رمز التحقق غير صحيح: ' + (err?.code || ''));
+        }
       }
+
+      if (!smsOtpCode || code !== smsOtpCode) return toast('رمز التحقق غير صحيح');
       smsOtpCode = '';
-      saveUser(u);
-      toast('تم التحقق وتسجيل الدخول عبر SMS');
-      startApp();
+      beginProfileCompletion({ phone: smsPhonePending, name: '' }, 'sms');
     };
 
     function startApp() {
@@ -649,16 +617,10 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
           ${subs.map(s => `
             <div class="card p-4 space-y-2">
-          <h3 class="font-bold text-sm">إضافة امتحان سريع أو عدة أسئلة دفعة واحدة</h3>
-          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <input id="eTitle" class="inp" placeholder="اسم الامتحان" />
-            <select id="eGrade" class="inp">${GRADES.map(g=>`<option>${g}</option>`).join('')}</select>
-            <input id="eSub" class="inp" placeholder="المادة" />
-            <input id="eMin" type="number" class="inp" placeholder="المدة بالدقائق" value="10" />
-          </div>
-          <textarea id="eBulk" rows="5" class="inp text-xs" placeholder="أدخل عدة أسئلة (كل سطر بصيغة: السؤال | اختيار1 | اختيار2 | اختيار3)\nمثال:\nعاصمة مصر؟ | القاهرة | الإسكندرية | الجيزة\nأكبر كوكب؟ | المشتري | زحل | الأرض"></textarea>
-          <button class="btn text-xs" onclick="addExam()">نشر الامتحان بالأسئلة</button>
-        </div>
+              <div class="font-bold text-base">${esc(s)}</div>
+              <div class="text-xs" style="color: var(--muted);">
+                ${files.filter(f => f.subject === s).length} ملف • ${exams.filter(e => e.subject === s).length} امتحان
+              </div>
               <button class="btn-ghost w-full text-xs" onclick="openSubjectFiles('${esc(s)}')">عرض الملفات</button>
             </div>
           `).join('')}
@@ -967,11 +929,6 @@
 
     window.handleSearch = async (val) => {
       const t = (val || '').trim();
-      if (t.length === 13 && t.startsWith('Admin') && await sha256(t) === ADMIN_HASH) {
-        $('#searchInput').value = '';
-        openTab('admin');
-        return;
-      }
       if (!U || t.length < 2) return openTab('home');
       const files = LSg('sc_files', []).filter(f => f.grade === U.grade && mySubjects().includes(f.subject) && (f.title+f.subject).includes(t));
       $('#view').innerHTML = `<h2 class="text-lg font-extrabold">نتائج البحث</h2>` + (files.map(f => `<div class="card p-3 text-sm">${esc(f.title)} — <small style="color: var(--muted);">${esc(f.subject)}</small></div>`).join('') || '<div class="card p-3 text-xs">لا نتائج.</div>');
@@ -982,8 +939,8 @@
       const msgs = LSg('sc_support', []);
       v.innerHTML = `
         <div class="flex justify-between items-center">
-          <h2 class="text-lg font-extrabold" style="color: var(--primary);">لوحة تحكم الإدارة</h2>
-          <button class="btn-ghost text-xs" onclick="openTab('home')">رجوع</button>
+          <textarea id="eBulk" rows="5" class="inp text-xs" placeholder="أدخل عدة أسئلة (كل سطر بصيغة: السؤال | اختيار1 | اختيار2 | اختيار3)\nمثال:\nعاصمة مصر؟ | القاهرة | الإسكندرية | الجيزة\nأكبر كوكب؟ | المشتري | زحل | الأرض"></textarea>
+          <button class="btn text-xs" onclick="addExam()">نشر الامتحان بالأسئلة</button>
         </div>
         <div class="card p-4 space-y-2">
           <h3 class="font-bold text-sm">إرسال إشعار للطلاب</h3>
@@ -1080,7 +1037,9 @@
     const savedTheme = LSg('sc_theme', 'dark');
     document.documentElement.setAttribute('data-theme', savedTheme);
     $('#themeIcon').className = savedTheme === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
-    if (U) startApp(); else renderAuth('login');
+    if (U && U.role === 'admin') { $('#topbar').classList.remove('hidden'); $('#nav').classList.add('hidden'); openTab('admin'); }
+    else if (U) startApp();
+    else renderAuth('login');
   </script>
 </body>
 </html>
