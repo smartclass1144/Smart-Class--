@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>سمارت كلاس | Smart Class</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    :root, [data-theme="dark"] {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #0b1220;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #2dd4bf;
+    }
+    [data-theme="light"] {
+      --bg: #f4f7f7;
+      --surface: #ffffff;
+      --surface-2: #eef2f6;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --primary: #0f766e;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      font-family: 'Cairo', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 84px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+    }
+    .inp {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      outline: none;
+    }
+    .btn {
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-weight: 700;
+      background: var(--primary);
+      color: #042f2e;
+      cursor: pointer;
+    }
+    .btn-ghost {
+      padding: 8px 12px;
+      border-radius: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .nav {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      overflow-x: auto;
+      gap: 2px;
+      padding: 6px;
+      z-index: 40;
+    }
+    .nav button {
+      flex: 1 0 auto;
+      min-width: 68px;
+      padding: 6px 4px;
+      border-radius: 10px;
+      font-size: 11px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      color: var(--muted);
+    }
+    .nav button.active {
+      background: rgba(45, 212, 191, 0.14);
+      color: var(--primary);
+      font-weight: 700;
+    }
+    .blackout {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      color: #fff;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 12px;
+      text-align: center;
+      padding: 20px;
+    }
+    .watermark {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.06;
+      font-size: 20px;
+      font-weight: 800;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      place-items: center;
+      transform: rotate(-22deg);
+      z-index: 30;
+    }
+  </style>
+</head>
+<body>
+  <div id="watermark" class="watermark hidden"></div>
+  <div id="blackout" class="blackout">
+    <i class="fa-solid fa-shield-halved text-4xl text-teal-400"></i>
+    <p class="text-lg font-extrabold">تم إخفاء الامتحان لحماية المحتوى ومنع التصوير</p>
+    <button class="btn" onclick="hideBlackout()">العودة للامتحان</button>
+  </div>
+
+  <!-- Top Bar -->
+  <header id="topbar" class="hidden sticky top-0 z-30 border-b backdrop-blur" style="background: var(--surface); border-color: var(--border);">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center gap-2">
+      <div class="font-extrabold text-base whitespace-nowrap" style="color: var(--primary);">سمارت كلاس</div>
+      <input id="searchInput" class="inp text-xs py-2" placeholder="ابحث في ملفات صفك أو اكتب كود الإدارة..." onkeydown="if(event.key==='Enter') handleSearch(this.value)" />
+      <button class="btn-ghost relative" onclick="openTab('notif')" title="الإشعارات">
+        <i class="fa-solid fa-bell"></i>
+        <span id="notifDot" class="hidden absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+      </button>
+      <button class="btn-ghost" onclick="toggleTheme()" title="الوضع الداكن/الفاتح">
+        <i id="themeIcon" class="fa-solid fa-sun"></i>
+      </button>
+      <button class="btn-ghost text-xs" onclick="logout()">خروج</button>
+    </div>
+  </header>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl text-xs font-bold bg-teal-500 text-slate-950 shadow-lg"></div>
+
+  <!-- Main View -->
+  <main id="view" class="max-w-5xl mx-auto px-4 py-5 space-y-4"></main>
+
+  <!-- Footer -->
+  <footer class="max-w-5xl mx-auto px-4 mt-8 mb-4 text-center text-xs font-bold" style="color: var(--muted);" dir="ltr">
+    AMO/01215269762
+  </footer>
+
+  <!-- Bottom Nav -->
+  <nav id="nav" class="nav hidden">
+    <button data-tab="home" onclick="openTab('home')"><i class="fa-solid fa-house"></i>الرئيسية</button>
+    <button data-tab="exams" onclick="openTab('exams')"><i class="fa-solid fa-file-pen"></i>الامتحانات</button>
+    <button data-tab="study" onclick="openTab('study')"><i class="fa-solid fa-stopwatch"></i>ذاكر معايا</button>
+    <button data-tab="forum" onclick="openTab('forum')"><i class="fa-solid fa-comments"></i>المنتدى</button>
+    <button data-tab="support" onclick="openTab('support')"><i class="fa-solid fa-headset"></i>الدعم</button>
+    <button data-tab="honor" onclick="openTab('honor')"><i class="fa-solid fa-trophy"></i>الشرف</button>
+    <button data-tab="profile" onclick="openTab('profile')"><i class="fa-solid fa-user"></i>حسابي</button>
+  </nav>
+
+  <script>
+    'use strict';
+    const $ = (s) => document.querySelector(s);
+    const LSg = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
+    const LSs = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+    const esc = (s) => String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+
+    const BAC = 'الصف الثاني بكالوريا';
+    const GRADES = ['الصف الثالث الإعدادي', 'الصف الأول الثانوي', BAC, 'الصف الثالث الثانوي'];
+    const SUBJECTS = {
+      'الصف الثالث الإعدادي': ['عربي', 'إنجليزي', 'رياضيات', 'علوم', 'دراسات'],
+      'الصف الأول الثانوي': ['عربي', 'إنجليزي', 'رياضيات', 'فيزياء', 'كيمياء', 'تاريخ'],
+      'الصف الثالث الثانوي': ['عربي', 'إنجليزي', 'فيزياء', 'كيمياء', 'أحياء', 'رياضيات', 'تاريخ']
+    };
+    const CORE_BAC = ['عربي', 'إنجليزي', 'تاريخ'];
+    const TRACKS_BAC = {
+      'مسار الطب وعلوم الحياة': ['رياضيات', 'فيزياء'],
+      'مسار الهندسة وعلوم الحاسب': ['كيمياء', 'برمجة'],
+      'مسار الأعمال': ['محاسبة', 'إدارة أعمال'],
+      'مسار الآداب والفنون': ['علم نفس', 'لغة أجنبية ثانية']
+    };
+
+    const ADMIN_HASH = 'dfebfbcb41e2b72d9207859a35fed74fc8b19b4edace74ab316e4d83bdf00020';
+    async function sha256(txt) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+      return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function toast(msg) {
+      const t = $('#toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(window._tt);
+      window._tt = setTimeout(() => t.classList.add('hidden'), 2600);
+    }
+
+    function seed() {
+      if (!LSg('sc_files', null)) {
+        LSs('sc_files', [
+          { id: 1, title: 'مراجعة نهائية لغة عربية', grade: 'الصف الثالث الإعدادي', subject: 'عربي', cost: 0, note: 'ملخص قواعد ونصوص.' },
+          { id: 2, title: 'بنك أسئلة فيزياء', grade: BAC, subject: 'فيزياء', cost: 5, note: 'يُفتح بـ 5 نقاط من الامتحانات.' }
+        ]);
+      }
+      if (!LSg('sc_exams', null)) {
+        LSs('sc_exams', [
+          {
+            id: 101,
+            title: 'اختبار سريع في المادة',
+            grade: 'الصف الثالث الإعدادي',
+            subject: 'عربي',
+            minutes: 5,
+            questions: [
+              { q: 'ما إعراب كلمة (الطلابُ) في: حضر الطلابُ؟', o: ['فاعل مرفوع', 'مفعول به', 'مضاف إليه'], a: 0 },
+              { q: 'جمع كلمة (كتاب):', o: ['كتب', 'كتابة', 'مكتبة'], a: 0 }
+            ]
+          }
+        ]);
+      }
+      if (!LSg('sc_notifs', null)) LSs('sc_notifs', [{ id: 1, text: 'أهلاً بك في منصة سمارت كلاس! حل الامتحانات من 80% لـ 100% واكسب 5 نقاط.' }]);
+      if (!LSg('sc_forum', null)) LSs('sc_forum', [{ id: 1, author: 'أحمد', text: 'حد بدأ مراجعة التاريخ؟' }]);
+      if (!LSg('sc_support', null)) LSs('sc_support', []);
+      if (!LSg('sc_users', null)) LSs('sc_users', []);
+    }
+
+    let U = LSg('sc_session', null);
+    let currentTab = 'home';
+    let examTimer = null;
+    let activeExam = null;
+    let studyTimer = null;
+    let studySec = 25 * 60;
+    let studyMode = 'focus';
+    let selectedPeerEmail = null;
+    let studyEmojis = [];
+    let forumReplyTo = '';
+
+    const MOTIVATIONS = [
+      'تعب الساعات يساوي فرحة النتيجة بإذن الله.',
+      'خطوة صغيرة كل يوم تصنع فرقاً كبيراً.',
+      'التركيز 25 دقيقة أفضل من تشتت ساعتين.'
+    ];
+    setInterval(() => { if (U && !activeExam) toast(MOTIVATIONS[Math.floor(Math.random() * MOTIVATIONS.length)]); }, 90000);
+
+    function toggleTheme() {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      LSs('sc_theme', next);
+      $('#themeIcon').className = next === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+    }
+
+    function saveUser(u) {
+      U = u;
+      LSs('sc_session', u);
+      const users = LSg('sc_users', []);
+      const idx = users.findIndex(x => x.email === u.email);
+      u.online = true;
+      u.lastSeen = Date.now();
+      if (idx >= 0) users[idx] = u; else users.push(u);
+      LSs('sc_users', users);
+    }
+
+    function logout() {
+      if (U) {
+        const users = LSg('sc_users', []);
+        const idx = users.findIndex(x => x.email === U.email);
+        if (idx >= 0) { users[idx].online = false; LSs('sc_users', users); }
+      }
+      U = null;
+      localStorage.removeItem('sc_session');
+      $('#topbar').classList.add('hidden');
+      $('#nav').classList.add('hidden');
+      renderAuth('login');
+    }
+
+    function mySubjects() {
+      if (!U) return [];
+      if (U.grade === BAC) return [...CORE_BAC, ...(U.elective ? [U.elective] : [])];
+      return SUBJECTS[U.grade] || [];
+    }
+
+    function renderAuth(mode = 'login') {
+      $('#view').innerHTML = `
+        <div class="max-w-md mx-auto card p-6 space-y-4 mt-6">
+          <div class="text-center space-y-1">
+            <h1 class="text-2xl font-extrabold" style="color: var(--primary);">سمارت كلاس</h1>
+            <p class="text-xs" style="color: var(--muted);">منصة الامتحانات والمراجعات (من ٣ إعدادي لـ ٣ ثانوي)</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button class="${mode==='login'?'btn':'btn-ghost'}" onclick="renderAuth('login')">تسجيل الدخول</button>
+            <button class="${mode==='signup'?'btn':'btn-ghost'}" onclick="renderAuth('signup')">حساب جديد</button>
+          </div>
+          ${mode === 'login' ? `
+            <div class="space-y-3">
+              <input id="lEmail" type="email" class="inp" placeholder="البريد الإلكتروني" dir="ltr" />
+              <input id="lName" class="inp" placeholder="الاسم (لو أول مرة)" />
+              <button class="btn w-full" onclick="doLogin()">دخول</button>
+            </div>
+          ` : `
+            <div class="space-y-3">
+              <input id="sEmail" type="email" class="inp" placeholder="البريد الإلكتروني" dir="ltr" />
+              <input id="sName" class="inp" placeholder="الاسم الكامل" />
+              <input id="sPhone" type="tel" class="inp" placeholder="رقم الهاتف للتواصل" />
+              <select id="sGender" class="inp">
+                <option value="ذكر">ذكر</option>
+                <option value="أنثى">أنثى</option>
+              </select>
+              <select id="sGrade" class="inp" onchange="toggleBacFields()">
+                ${GRADES.map(g => `<option value="${g}">${g}</option>`).join('')}
+              </select>
+              <div id="bacBox" class="hidden space-y-2">
+                <select id="sTrack" class="inp" onchange="fillElectives()">
+                  ${Object.keys(TRACKS_BAC).map(t => `<option value="${t}">${t}</option>`).join('')}
+                </select>
+                <select id="sElective" class="inp"></select>
+              </div>
+              <button class="btn w-full" onclick="doSignup()">إنشاء الحساب</button>
+            </div>
+          `}
+        </div>
+      `;
+      if (mode === 'signup') toggleBacFields();
+    }
+
+    window.toggleBacFields = () => {
+      const g = $('#sGrade')?.value;
+      const box = $('#bacBox');
+      if (!box) return;
+      if (g === BAC) { box.classList.remove('hidden'); fillElectives(); }
+      else box.classList.add('hidden');
+    };
+    window.fillElectives = () => {
+      const t = $('#sTrack')?.value;
+      const el = $('#sElective');
+      if (!el) return;
+      el.innerHTML = (TRACKS_BAC[t] || []).map(s => `<option value="${s}">مادة اختيارية: ${s}</option>`).join('');
+    };
+
+    window.doLogin = () => {
+      const email = ($('#lEmail').value || '').trim().toLowerCase();
+      if (!email) return toast('أدخل البريد الإلكتروني');
+      const users = LSg('sc_users', []);
+      let u = users.find(x => x.email === email);
+      if (!u) {
+        u = {
+          email,
+          name: ($('#lName')?.value || '').trim() || 'طالب سمارت',
+          phone: '',
+          gender: 'ذكر',
+          grade: 'الصف الثالث الإعدادي',
+          track: '',
+          elective: '',
+          points: 0,
+          unlocked: [],
+          results: [],
+          mistakes: []
+        };
+      }
+      saveUser(u);
+      startApp();
+    };
+
+    window.doSignup = () => {
+      const email = ($('#sEmail').value || '').trim().toLowerCase();
+      const name = ($('#sName').value || '').trim();
+      const phone = ($('#sPhone').value || '').trim();
+      if (!email || !name || !phone) return toast('أكمل البيانات المطلوبة');
+      const grade = $('#sGrade').value;
+      const track = grade === BAC ? $('#sTrack').value : '';
+      const elective = grade === BAC ? $('#sElective').value : '';
+      const u = {
+        email, name, phone,
+        gender: $('#sGender').value,
+        grade, track, elective,
+        points: 0,
+        unlocked: [],
+        results: [],
+        mistakes: []
+      };
+      saveUser(u);
+      startApp();
+    };
+
+    function startApp() {
+      $('#topbar').classList.remove('hidden');
+      $('#nav').classList.remove('hidden');
+      openTab('home');
+    }
+
+    function openTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      const v = $('#view');
+      if (tab === 'home') return renderHome(v);
+      if (tab === 'exams') return renderExams(v);
+      if (tab === 'study') return renderStudy(v);
+      if (tab === 'forum') return renderForum(v);
+      if (tab === 'support') return renderSupport(v);
+      if (tab === 'honor') return renderHonor(v);
+      if (tab === 'profile') return renderProfile(v);
+      if (tab === 'notif') return renderNotifs(v);
+      if (tab === 'admin') return renderAdmin(v);
+    }
+
+    function renderHome(v) {
+      const subs = mySubjects();
+      const files = LSg('sc_files', []).filter(f => f.grade === U.grade && subs.includes(f.subject));
+      const exams = LSg('sc_exams', []).filter(e => e.grade === U.grade && subs.includes(e.subject));
+      v.innerHTML = `
+        <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-extrabold">أهلاً ${esc(U.name)}</h2>
+            <p class="text-xs" style="color: var(--muted);">${esc(U.grade)} ${U.track ? '• ' + esc(U.track) : ''} ${U.elective ? '• ' + esc(U.elective) : ''}</p>
+          </div>
+          <div class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-teal-500/20 text-teal-300">نقاطك: ${U.points || 0}</div>
+        </div>
+        ${U.grade === BAC ? `
+          <div class="card p-4 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold">تغيير المادة الاختيارية لمسارك:</span>
+            <select class="inp max-w-xs" onchange="U.elective=this.value;saveUser(U);openTab('home')">
+              ${(TRACKS_BAC[U.track] || []).map(s => `<option value="${s}" ${U.elective===s?'selected':''}>${s}</option>`).join('')}
+            </select>
+          </div>
+        ` : ''}
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          ${subs.map(s => `
+            <div class="card p-4 space-y-2">
+              <div class="font-extrabold text-base" style="color: var(--primary);">${esc(s)}</div>
+              <div class="text-xs" style="color: var(--muted);">
+                ${files.filter(f=>f.subject===s).length} ملفات • ${exams.filter(e=>e.subject===s).length} امتحانات
+              </div>
+              <button class="btn-ghost w-full text-xs" onclick="openSubjectFiles('${esc(s)}')">عرض الملفات</button>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    window.openSubjectFiles = (sub) => {
+      const files = LSg('sc_files', []).filter(f => f.grade === U.grade && f.subject === sub);
+      $('#view').innerHTML = `
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-extrabold">ملفات ${esc(sub)}</h2>
+          <button class="btn-ghost text-xs" onclick="openTab('home')">رجوع</button>
+        </div>
+        <div class="space-y-2">
+          ${files.length ? files.map(f => {
+            const unlocked = !f.cost || (U.unlocked || []).includes(f.id);
+            return `
+              <div class="card p-4 flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-bold">${esc(f.title)}</div>
+                  <div class="text-xs" style="color: var(--muted);">${esc(f.note || '')}</div>
+                </div>
+                ${unlocked
+                  ? `<span class="px-3 py-1 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300">متاح</span>`
+                  : `<button class="btn text-xs" onclick="unlockFile(${f.id}, ${f.cost})">فتح بـ ${f.cost} نقاط</button>`
+                }
+              </div>
+            `;
+          }).join('') : '<div class="card p-4 text-xs" style="color: var(--muted);">لا توجد ملفات لهذه المادة بعد.</div>'}
+        </div>
+      `;
+    };
+
+    window.unlockFile = (id, cost) => {
+      if ((U.points || 0) < cost) return toast('نقاطك غير كافية (احصل على 5 نقاط في الامتحان من 80% لـ 100%)');
+      U.points -= cost;
+      U.unlocked = [...(U.unlocked || []), id];
+      saveUser(U);
+      toast('تم فتح الملف بنجاح');
+      openTab('home');
+    };
+
+    function renderExams(v) {
+      const subs = mySubjects();
+      const exams = LSg('sc_exams', []).filter(e => e.grade === U.grade && subs.includes(e.subject));
+      v.innerHTML = `
+        <h2 class="text-lg font-extrabold">الامتحانات المتاحة لصفك</h2>
+        <div class="space-y-3">
+          ${exams.length ? exams.map(e => `
+            <div class="card p-4 flex items-center justify-between gap-3">
+              <div>
+                <div class="font-bold">${esc(e.title)}</div>
+                <div class="text-xs" style="color: var(--muted);">${esc(e.subject)} • ${e.minutes} دقائق • ${e.questions.length} أسئلة</div>
+              </div>
+              <button class="btn text-xs" onclick="startExam(${e.id})">ابدأ الامتحان</button>
+            </div>
+          `).join('') : '<div class="card p-4 text-xs" style="color: var(--muted);">لا توجد امتحانات لصفك حالياً.</div>'}
+        </div>
+      `;
+    }
+
+    window.startExam = (id) => {
+      const e = LSg('sc_exams', []).find(x => x.id === id);
+      if (!e) return;
+      activeExam = { e, answers: {}, left: (e.minutes || 5) * 60 };
+      $('#watermark').textContent = `${U.name} • ${U.phone || ''}`;
+      $('#watermark').classList.remove('hidden');
+      document.addEventListener('visibilitychange', onExamHide);
+      clearInterval(examTimer);
+      examTimer = setInterval(() => {
+        activeExam.left--;
+        const el = $('#examClock');
+        if (el) el.textContent = `${Math.floor(activeExam.left/60)}:${String(activeExam.left%60).padStart(2,'0')}`;
+        if (activeExam.left <= 0) submitExam(true);
+      }, 1000);
+      renderActiveExam();
+    };
+
+    function onExamHide() {
+      if (activeExam && document.hidden) $('#blackout').style.display = 'flex';
+    }
+    window.hideBlackout = () => { $('#blackout').style.display = 'none'; };
+
+    function renderActiveExam() {
+      const { e, answers, left } = activeExam;
+      $('#view').innerHTML = `
+        <div class="card p-4 flex items-center justify-between">
+          <div class="font-extrabold">${esc(e.title)}</div>
+          <div id="examClock" class="px-3 py-1 rounded-xl font-mono font-bold bg-rose-500/20 text-rose-300">${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}</div>
+        </div>
+        ${e.questions.map((q, qi) => `
+          <div class="card p-4 space-y-2">
+            <div class="font-bold text-sm">${qi + 1}. ${esc(q.q)}</div>
+            ${q.o.map((opt, oi) => `
+              <label class="flex items-center gap-2 p-2 rounded-xl border cursor-pointer" style="border-color: var(--border);">
+                <input type="radio" name="q${qi}" ${answers[qi]===oi?'checked':''} onchange="activeExam.answers[${qi}]=${oi}" />
+                <span class="text-sm">${esc(opt)}</span>
+              </label>
+            `).join('')}
+          </div>
+        `).join('')}
+        <button class="btn w-full" onclick="submitExam(false)">تسليم الامتحان</button>
+      `;
+    }
+
+    window.submitExam = (auto) => {
+      if (!activeExam) return;
+      clearInterval(examTimer);
+      document.removeEventListener('visibilitychange', onExamHide);
+      $('#watermark').classList.add('hidden');
+      const { e, answers } = activeExam;
+      let right = 0;
+      const newMistakes = [...(U.mistakes || [])];
+      e.questions.forEach((q, i) => {
+        if (answers[i] === q.a) right++;
+        else newMistakes.push({ q: q.q, rightAns: q.o[q.a], subject: e.subject });
+      });
+      const score = Math.round((right / Math.max(1, e.questions.length)) * 100);
+      const bonus = (score >= 80 && score <= 100) ? 5 : 0;
+      U.points = (U.points || 0) + bonus;
+      U.mistakes = newMistakes;
+      U.results = [...(U.results || []), { examTitle: e.title, score, bonus, date: new Date().toLocaleDateString('ar-EG') }];
+      saveUser(U);
+      activeExam = null;
+      toast(auto ? `انتهى الوقت! درجتك ${score}%` : `تم التسليم! درجتك ${score}% ${bonus ? '🎉 (+5 نقاط)' : ''}`);
+      openTab('profile');
+    };
+
+    function renderStudy(v) {
+      const allUsers = LSg('sc_users', []);
+      const peers = allUsers.filter(u => u.email !== U.email && u.gender === U.gender && u.online);
+      if (!selectedPeerEmail && peers.length) selectedPeerEmail = peers[0].email;
+      const activePeer = peers.find(p => p.email === selectedPeerEmail) || peers[0] || null;
+      const peerLog = activePeer ? (studyEmojis.filter(m => m.peer === activePeer.email)) : [];
+
+      v.innerHTML = `
+        <div class="card p-5 text-center space-y-3">
+          <h2 class="text-lg font-extrabold">ذاكر معايا (Study With Me)</h2>
+          <div class="text-4xl font-extrabold font-mono" style="color: var(--primary);" id="studyClock">${Math.floor(studySec/60)}:${String(studySec%60).padStart(2,'0')}</div>
+          <div class="flex flex-wrap justify-center gap-2">
+            <input id="customMin" type="number" min="1" max="180" value="25" class="inp w-24 text-center" />
+            <button class="btn text-xs" onclick="setStudyMin('focus')">مذاكرة</button>
+            <button class="btn-ghost text-xs" onclick="setStudyMin('break')">بريك</button>
+            <button class="btn text-xs" onclick="toggleStudyTimer()">تشغيل / إيقاف</button>
+          </div>
+          <div class="space-y-2 pt-2">
+            <div class="text-xs font-bold" style="color: var(--muted);">
+              ${activePeer ? `التواصل بالإيموجي فقط مع: <span style="color: var(--primary);">${esc(activePeer.name)}</span>` : 'اختر شريك مذاكرة متصلاً من نفس النوع'}
+            </div>
+            <div class="flex justify-center gap-2 flex-wrap">
+              ${['🔥','💪','📚','☕','👏','🎯'].map(em => `<button class="btn-ghost text-lg" onclick="sendPeerEmoji('${em}')">${em}</button>`).join('')}
+            </div>
+            ${activePeer ? `
+              <div class="p-3 rounded-xl border text-xs space-y-1.5 text-right max-h-32 overflow-y-auto" style="border-color: var(--border); background: var(--surface-2);">
+                ${peerLog.length ? peerLog.map(m => `<div class="flex justify-between"><span><b>${esc(m.fromName)}</b> أرسل ${m.emoji}</span><span style="color: var(--muted);">${m.time}</span></div>`).join('') : '<div style="color: var(--muted);">ابدأ بإرسال إيموجي تشجيعي لشريكك.</div>'}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">المتصلون الآن من نفس النوع (${esc(U.gender)}) — ${peers.length}</h3>
+          ${peers.length ? peers.map(p => {
+            const isSel = activePeer && p.email === activePeer.email;
+            return `
+              <div class="p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs" style="border-color: ${isSel ? 'var(--primary)' : 'var(--border)'};">
+                <div>
+                  <span class="font-bold">🟢 ${esc(p.name)}</span>
+                  <span class="mr-2" style="color: var(--muted);">${esc(p.grade)}</span>
+                </div>
+                <button class="${isSel ? 'btn' : 'btn-ghost'} py-1.5 px-3 text-xs" onclick="selectStudyPeer('${esc(p.email)}')">
+                  ${isSel ? 'محدد للمذاكرة' : 'ذاكر معه'}
+                </button>
+              </div>
+            `;
+          }).join('') : '<p class="text-xs" style="color: var(--muted);">لا يوجد متصلون آخرون من نفس النوع حالياً.</p>'}
+        </div>
+      `;
+    }
+    window.selectStudyPeer = (email) => {
+      selectedPeerEmail = email;
+      renderStudy($('#view'));
+    };
+    window.sendPeerEmoji = (emoji) => {
+      const peers = LSg('sc_users', []).filter(u => u.email !== U.email && u.gender === U.gender && u.online);
+      const activePeer = peers.find(p => p.email === selectedPeerEmail) || peers[0];
+      if (!activePeer) return toast('لا يوجد شريك متصل من نفس النوع الآن');
+      selectedPeerEmail = activePeer.email;
+      const time = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      studyEmojis.unshift({ peer: activePeer.email, fromName: U.name, emoji, time });
+      toast(`تم إرسال ${emoji} إلى ${activePeer.name}`);
+      renderStudy($('#view'));
+    };
+    window.setStudyMin = (m) => {
+      studyMode = m;
+      studySec = Math.max(1, Number($('#customMin').value || 25)) * 60;
+      renderStudy($('#view'));
+    };
+    window.toggleStudyTimer = () => {
+      if (studyTimer) { clearInterval(studyTimer); studyTimer = null; return; }
+      studyTimer = setInterval(() => {
+        studySec--;
+        const el = $('#studyClock');
+        if (el) el.textContent = `${Math.floor(studySec/60)}:${String(studySec%60).padStart(2,'0')}`;
+        if (studySec <= 0) {
+          clearInterval(studyTimer); studyTimer = null;
+          toast(studyMode === 'focus' ? 'انتهى وقت المذاكرة! خد بريك.' : 'انتهى البريك! يلا نكمل.');
+        }
+      }, 1000);
+    };
+
+    function renderForum(v) {
+      const posts = LSg('sc_forum', []);
+      v.innerHTML = `
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-extrabold">المنتدى الطلابي (بالأسماء فقط)</h2>
+          ${forumReplyTo ? `<button class="btn-ghost text-xs" onclick="setForumReply('')">إلغاء الرد على ${esc(forumReplyTo)}</button>` : ''}
+        </div>
+        <div class="card p-4 flex gap-2">
+          <input id="postTxt" class="inp" placeholder="${forumReplyTo ? `اكتب ردك على ${forumReplyTo}...` : 'اكتب رسالتك لزملائك...'}" />
+          <button class="btn text-xs" onclick="addPost()">نشر</button>
+        </div>
+        <div class="space-y-2">
+          ${posts.map(p => `
+            <div class="card p-3 flex items-start justify-between gap-2">
+              <div>
+                <div class="text-xs font-extrabold" style="color: var(--primary);">${esc(p.author)}</div>
+                <div class="text-sm mt-1">${esc(p.text)}</div>
+              </div>
+              <button class="btn-ghost text-xs shrink-0" onclick="setForumReply('${esc(p.author)}')">رد على ${esc(p.author)}</button>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+    window.setForumReply = (name) => {
+      forumReplyTo = name;
+      renderForum($('#view'));
+      $('#postTxt')?.focus();
+    };
+    window.addPost = () => {
+      const raw = ($('#postTxt').value || '').trim();
+      if (!raw) return;
+      const text = forumReplyTo ? `@${forumReplyTo}: ${raw}` : raw;
+      const posts = LSg('sc_forum', []);
+      posts.unshift({ id: Date.now(), author: U.name, text });
+      LSs('sc_forum', posts);
+      forumReplyTo = '';
+      renderForum($('#view'));
+    };
+
+    function renderSupport(v) {
+      const msgs = LSg('sc_support', []).filter(m => m.email === U.email);
+      v.innerHTML = `
+        <h2 class="text-lg font-extrabold">الدعم الفني</h2>
+        <div class="card p-4 space-y-2 max-h-80 overflow-y-auto">
+          ${msgs.length ? msgs.map(m => `<div class="p-2.5 rounded-xl border text-xs" style="border-color: var(--border);"><b>${m.from==='admin'?'الإدارة':'أنت'}:</b> ${esc(m.text)}</div>`).join('') : '<p class="text-xs" style="color: var(--muted);">ابدأ محادثة مع الدعم الفني.</p>'}
+        </div>
+        <div class="flex gap-2">
+          <input id="supTxt" class="inp" placeholder="اكتب رسالتك للدعم..." />
+          <button class="btn text-xs" onclick="sendSupport()">إرسال</button>
+        </div>
+      `;
+    }
+    window.sendSupport = () => {
+      const text = ($('#supTxt').value || '').trim();
+      if (!text) return;
+      const msgs = LSg('sc_support', []);
+      msgs.push({ id: Date.now(), email: U.email, name: U.name, from: 'student', text });
+      LSs('sc_support', msgs);
+      renderSupport($('#view'));
+    };
+
+    function renderNotifs(v) {
+      const ns = LSg('sc_notifs', []);
+      v.innerHTML = `<h2 class="text-lg font-extrabold">الإشعارات</h2>` + ns.map(n => `<div class="card p-3 text-sm">${esc(n.text)}</div>`).join('');
+    }
+
+    function renderHonor(v) {
+      const users = [...LSg('sc_users', [])].sort((a,b) => (b.points||0) - (a.points||0));
+      v.innerHTML = `<h2 class="text-lg font-extrabold">لوحة الشرف</h2>` + users.map((u,i) => `
+        <div class="card p-3 flex justify-between items-center">
+          <span class="font-bold">${i+1}. ${esc(u.name)} <small style="color: var(--muted);">(${esc(u.grade)})</small></span>
+          <span class="px-3 py-1 rounded-xl text-xs font-bold bg-teal-500/20 text-teal-300">${u.points||0} نقطة</span>
+        </div>
+      `).join('');
+    }
+
+    function renderProfile(v) {
+      v.innerHTML = `
+        <div class="card p-5 space-y-1">
+          <h2 class="text-lg font-extrabold">${esc(U.name)}</h2>
+          <p class="text-xs" style="color: var(--muted);">${esc(U.email)} • ${esc(U.phone || '')} • ${esc(U.gender)}</p>
+          <p class="text-xs font-bold" style="color: var(--primary);">النقاط: ${U.points || 0}</p>
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">الامتحانات والدرجات</h3>
+          ${(U.results||[]).length ? U.results.map(r => `<div class="flex justify-between text-xs border-b py-1.5" style="border-color: var(--border);"><span>${esc(r.examTitle)} (${r.date})</span><b>${r.score}%</b></div>`).join('') : '<p class="text-xs" style="color: var(--muted);">لم تؤدِّ امتحانات بعد.</p>'}
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">بنك الأخطاء</h3>
+          ${(U.mistakes||[]).length ? U.mistakes.slice(-10).map(m => `<div class="text-xs border-b py-1.5" style="border-color: var(--border);"><div>${esc(m.q)}</div><div class="text-teal-400">الإجابة: ${esc(m.rightAns)}</div></div>`).join('') : '<p class="text-xs" style="color: var(--muted);">لا توجد أخطاء مسجلة.</p>'}
+        </div>
+      `;
+    }
+
+    window.handleSearch = async (val) => {
+      const t = (val || '').trim();
+      if (t.length === 13 && t.startsWith('Admin') && await sha256(t) === ADMIN_HASH) {
+        $('#searchInput').value = '';
+        openTab('admin');
+        return;
+      }
+      if (!U || t.length < 2) return openTab('home');
+      const files = LSg('sc_files', []).filter(f => f.grade === U.grade && mySubjects().includes(f.subject) && (f.title+f.subject).includes(t));
+      $('#view').innerHTML = `<h2 class="text-lg font-extrabold">نتائج البحث</h2>` + (files.map(f => `<div class="card p-3 text-sm">${esc(f.title)} — <small style="color: var(--muted);">${esc(f.subject)}</small></div>`).join('') || '<div class="card p-3 text-xs">لا نتائج.</div>');
+    };
+
+    function renderAdmin(v) {
+      const users = LSg('sc_users', []);
+      const msgs = LSg('sc_support', []);
+      v.innerHTML = `
+        <div class="flex justify-between items-center">
+          <h2 class="text-lg font-extrabold" style="color: var(--primary);">لوحة تحكم الإدارة</h2>
+          <button class="btn-ghost text-xs" onclick="openTab('home')">رجوع</button>
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">إرسال إشعار للطلاب</h3>
+          <div class="flex gap-2">
+            <input id="nTxt" class="inp" placeholder="نص الإشعار..." />
+            <button class="btn text-xs" onclick="sendNotif()">إرسال</button>
+          </div>
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">إضافة ملف</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input id="fTitle" class="inp" placeholder="عنوان الملف" />
+            <select id="fGrade" class="inp">${GRADES.map(g=>`<option>${g}</option>`).join('')}</select>
+            <input id="fSub" class="inp" placeholder="المادة (مثال: عربي)" />
+            <input id="fCost" type="number" class="inp" placeholder="نقاط الفتح (0 أو 5)" value="0" />
+          </div>
+          <button class="btn text-xs" onclick="addFile()">حفظ الملف</button>
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">إضافة امتحان سريع</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input id="eTitle" class="inp" placeholder="اسم الامتحان" />
+            <select id="eGrade" class="inp">${GRADES.map(g=>`<option>${g}</option>`).join('')}</select>
+            <input id="eSub" class="inp" placeholder="المادة" />
+            <input id="eMin" type="number" class="inp" placeholder="المدة بالدقائق" value="5" />
+          </div>
+          <input id="eQ" class="inp" placeholder="السؤال" />
+          <div class="grid grid-cols-3 gap-2">
+            <input id="eO0" class="inp" placeholder="اختيار 1 (الصح)" />
+            <input id="eO1" class="inp" placeholder="اختيار 2" />
+            <input id="eO2" class="inp" placeholder="اختيار 3" />
+          </div>
+          <button class="btn text-xs" onclick="addExam()">نشر الامتحان</button>
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">الطلاب المسجلون (${users.length})</h3>
+          ${users.map(u => `<div class="text-xs border-b py-1.5 flex justify-between" style="border-color: var(--border);"><span>${u.online?'🟢':'⚪'} ${esc(u.name)} (${esc(u.phone||'')}) — ${esc(u.grade)}</span><span>نقاط: ${u.points||0} • امتحانات: ${(u.results||[]).length}</span></div>`).join('')}
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">رسائل الدعم الفني</h3>
+          ${msgs.map(m => `
+            <div class="text-xs border-b py-2 space-y-1" style="border-color: var(--border);">
+              <div><b>${esc(m.name)} (${esc(m.email)}):</b> ${esc(m.text)}</div>
+              ${m.from==='student'?`<div class="flex gap-2"><input id="rep_${m.id}" class="inp py-1" placeholder="رد الإدارة..." /><button class="btn py-1" onclick="replySupport('${m.email}', ${m.id})">رد</button></div>`:''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+    window.sendNotif = () => {
+      const text = ($('#nTxt').value || '').trim();
+      if (!text) return;
+      const ns = LSg('sc_notifs', []);
+      ns.unshift({ id: Date.now(), text });
+      LSs('sc_notifs', ns);
+      $('#notifDot').classList.remove('hidden');
+      toast('تم إرسال الإشعار');
+    };
+    window.addFile = () => {
+      const title = ($('#fTitle').value || '').trim();
+      const subject = ($('#fSub').value || '').trim();
+      if (!title || !subject) return;
+      const fs = LSg('sc_files', []);
+      fs.unshift({ id: Date.now(), title, grade: $('#fGrade').value, subject, cost: Number($('#fCost').value || 0), note: 'ملف مراجعة من الإدارة' });
+      LSs('sc_files', fs);
+      toast('تمت إضافة الملف');
+    };
+    window.addExam = () => {
+      const title = ($('#eTitle').value || '').trim();
+      const subject = ($('#eSub').value || '').trim();
+      const q = ($('#eQ').value || '').trim();
+      const o = [$('#eO0').value.trim(), $('#eO1').value.trim(), $('#eO2').value.trim()].filter(Boolean);
+      if (!title || !subject || !q || o.length < 2) return toast('أكمل بيانات الامتحان');
+      const es = LSg('sc_exams', []);
+      es.unshift({ id: Date.now(), title, grade: $('#eGrade').value, subject, minutes: Number($('#eMin').value || 5), questions: [{ q, o, a: 0 }] });
+      LSs('sc_exams', es);
+      toast('تم نشر الامتحان');
+    };
+    window.replySupport = (email, id) => {
+      const text = ($(`#rep_${id}`)?.value || '').trim();
+      if (!text) return;
+      const msgs = LSg('sc_support', []);
+      msgs.push({ id: Date.now(), email, name: 'الإدارة', from: 'admin', text });
+      LSs('sc_support', msgs);
+      renderAdmin($('#view'));
+      toast('تم إرسال الرد');
+    };
+
+    seed();
+    const savedTheme = LSg('sc_theme', 'dark');
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    $('#themeIcon').className = savedTheme === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+    if (U) startApp(); else renderAuth('login');
+  </script>
+</body>
+</html>
