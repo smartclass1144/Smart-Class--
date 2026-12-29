@@ -7,7 +7,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />كل
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <style>
     :root, [data-theme="dark"] {
@@ -75,26 +75,39 @@
       border-top: 1px solid var(--border);
       display: flex;
       overflow-x: auto;
-      gap: 2px;
-      padding: 6px;
+      gap: 6px;
+      padding: 8px 10px;
       z-index: 40;
+      backdrop-filter: blur(12px);
     }
     .nav button {
       flex: 1 0 auto;
-      min-width: 68px;
-      padding: 6px 4px;
-      border-radius: 10px;
-      font-size: 11px;
+      min-width: 86px;
+      padding: 9px 10px;
+      border-radius: 14px;
+      font-size: 13px;
+      font-weight: 700;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 2px;
+      justify-content: center;
+      gap: 4px;
       color: var(--muted);
+      transition: all 0.2s ease;
+    }
+    .nav button i {
+      font-size: 18px;
     }
     .nav button.active {
-      background: rgba(45, 212, 191, 0.14);
+      background: rgba(45, 212, 191, 0.16);
       color: var(--primary);
-      font-weight: 700;
+      font-weight: 800;
+      transform: translateY(-2px);
+    }
+    @media (min-width: 768px) {
+      body { padding-bottom: 100px; }
+      .nav { justify-content: center; gap: 10px; padding: 10px 16px; }
+      .nav button { flex: 0 1 auto; min-width: 105px; font-size: 14px; }
     }
     .blackout {
       position: fixed;
@@ -135,9 +148,12 @@
 
   <!-- Top Bar -->
   <header id="topbar" class="hidden sticky top-0 z-30 border-b backdrop-blur" style="background: var(--surface); border-color: var(--border);">
-    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center gap-2">
-      <div class="font-extrabold text-base whitespace-nowrap" style="color: var(--primary);">سمارت كلاس</div>
-      <input id="searchInput" class="inp text-xs py-2" placeholder="ابحث في ملفات صفك أو المواد..." onkeydown="if(event.key==='Enter') handleSearch(this.value)" />
+    <div class="max-w-6xl mx-auto px-3 sm:px-5 py-3 flex flex-wrap sm:flex-nowrap items-center gap-2">
+      <div class="flex items-center gap-2 shrink-0">
+        <img id="siteLogoImg" src="https://ui-avatars.com/api/?name=SC&background=2dd4bf&color=042f2e&bold=true" alt="شعار المنصة" class="w-9 h-9 rounded-xl object-cover border" style="border-color: var(--border);" />
+        <div class="font-extrabold text-sm sm:text-base whitespace-nowrap" style="color: var(--primary);">سمارت كلاس</div>
+      </div>
+      <input id="searchInput" class="inp text-xs sm:text-sm py-2 order-3 sm:order-none w-full sm:w-auto flex-1" placeholder="ابحث في ملفات صفك أو المواد..." onkeydown="if(event.key==='Enter') handleSearch(this.value)" />
       <button class="btn-ghost relative" onclick="openTab('notif')" title="الإشعارات">
         <i class="fa-solid fa-bell"></i>
         <span id="notifDot" class="hidden absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500"></span>
@@ -293,9 +309,13 @@
 
     function renderAuth(mode = 'login') {
       const isSignup = mode === 'signup';
+      const logo = LSg('sc_site_logo', '') || 'https://ui-avatars.com/api/?name=SC&background=2dd4bf&color=042f2e&bold=true';
       $('#view').innerHTML = `
-        <div class="max-w-md mx-auto card p-6 space-y-3 mt-6">
-          <h2 class="text-xl font-extrabold text-center" style="color: var(--primary);">سمارت كلاس</h2>
+        <div class="max-w-md mx-auto card p-6 space-y-3 mt-4 sm:mt-6">
+          <div class="flex flex-col items-center gap-2">
+            <img src="${esc(logo)}" alt="صورة المنصة" class="w-16 h-16 rounded-2xl object-cover border" style="border-color: var(--border);" />
+            <h2 class="text-xl font-extrabold text-center" style="color: var(--primary);">سمارت كلاس</h2>
+          </div>
           <p class="text-xs text-center" style="color: var(--muted);">${isSignup ? 'إنشاء حساب طالب جديد' : 'تسجيل الدخول إلى المنصة'}</p>
           <input id="sEmail" class="inp" placeholder="البريد الإلكتروني" />
           <input id="sName" class="inp" placeholder="الاسم الكامل" />
@@ -1148,12 +1168,26 @@
 
     function renderGuide(v) {
       v.innerHTML = `
-        <div class="card p-5 space-y-2 text-xs leading-relaxed">
+        <div class="card p-5 space-y-4 text-xs sm:text-sm leading-relaxed">
           <h2 class="text-lg font-extrabold" style="color: var(--primary);">دليل استخدام سمارت كلاس للطالب الجديد</h2>
           <p>1. من <b>الرئيسية</b> ستجد مواد صفك و3 أهداف لليوم.</p>
           <p>2. من <b>الامتحانات</b> يمكنك حل اختبارات متعددة الأنواع (اختر، صح وغلط، أكمل، مقالي) مع حفظ تلقائي وخريطة أسئلة.</p>
           <p>3. من <b>الشرايح</b> استعرض ملخصات المذاكرة، القوانين، والقاموس مع القراءة الصوتية والتقليب التلقائي.</p>
           <p>4. من <b>ولي الأمر</b> استخدم كود المتابعة لمشاركة التقرير الأسبوعي عبر واتساب.</p>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+            <div class="p-4 rounded-2xl border space-y-1.5" style="border-color: var(--border); background: var(--surface-2);">
+              <h3 class="font-extrabold text-sm" style="color: var(--primary);"><i class="fa-brands fa-apple ml-1"></i>تثبيت على الشاشة الرئيسية (آيفون - Safari)</h3>
+              <p>1. افتح الموقع في متصفح <b>Safari</b>.</p>
+              <p>2. اضغط على زر المشاركة (مربع وبداخله سهم للأعلى) في الأسفل.</p>
+              <p>3. اختر <b>إضافة إلى الشاشة الرئيسية (Add to Home Screen)</b> ثم اضغط إضافة.</p>
+            </div>
+            <div class="p-4 rounded-2xl border space-y-1.5" style="border-color: var(--border); background: var(--surface-2);">
+              <h3 class="font-extrabold text-sm" style="color: var(--primary);"><i class="fa-brands fa-android ml-1"></i>تثبيت على الشاشة الرئيسية (أندرويد - Chrome)</h3>
+              <p>1. افتح الموقع في متصفح <b>Google Chrome</b>.</p>
+              <p>2. اضغط على القائمة (الثلاث نقاط ⋮) في الأعلى.</p>
+              <p>3. اختر <b>تثبيت التطبيق</b> أو <b>إضافة إلى الشاشة الرئيسية</b>.</p>
+            </div>
+          </div>
         </div>
       `;
     }
@@ -1197,6 +1231,7 @@
       const msgs = LSg('sc_support', []);
       const reps = LSg('sc_reports', []);
       const exams = LSg('sc_exams', []);
+      const files = LSg('sc_files', []);
       v.innerHTML = `
         <div class="card p-4 flex flex-wrap justify-between items-center gap-2">
           <h2 class="text-lg font-extrabold">لوحة الإدارة الشاملة</h2>
@@ -1208,12 +1243,21 @@
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
           <div class="card p-3"><div class="text-xs" style="color: var(--muted);">الطلاب</div><div class="text-xl font-extrabold">${users.length}</div></div>
           <div class="card p-3"><div class="text-xs" style="color: var(--muted);">الامتحانات</div><div class="text-xl font-extrabold">${exams.length}</div></div>
-          <div class="card p-3"><div class="text-xs" style="color: var(--muted);">رسائل الدعم</div><div class="text-xl font-extrabold">${msgs.length}</div></div>
+          <div class="card p-3"><div class="text-xs" style="color: var(--muted);">الملفات</div><div class="text-xl font-extrabold">${files.length}</div></div>
           <div class="card p-3"><div class="text-xs" style="color: var(--muted);">بلاغات الأسئلة</div><div class="text-xl font-extrabold text-rose-400">${reps.length}</div></div>
         </div>
         <div class="card p-4 space-y-2">
           <h3 class="font-bold text-sm">إرسال إشعار للطلاب</h3>
           <div class="flex gap-2"><input id="nTxt" class="inp text-xs" placeholder="نص الإشعار..." /><button class="btn text-xs" onclick="sendNotif()">إرسال</button></div>
+        </div>
+        <div class="card p-4 space-y-3">
+          <h3 class="font-bold text-sm">صورة / شعار المنصة (تظهر في الهيدر وشاشة الدخول)</h3>
+          <div class="flex flex-wrap items-center gap-3">
+            <img id="adminLogoPreview" src="${esc(LSg('sc_site_logo', '') || 'https://ui-avatars.com/api/?name=SC&background=2dd4bf&color=042f2e&bold=true')}" class="w-14 h-14 rounded-2xl object-cover border" style="border-color: var(--border);" />
+            <input type="file" accept="image/*" class="text-xs" onchange="uploadSiteLogo(this)" />
+            <input id="siteLogoUrl" class="inp text-xs max-w-xs" placeholder="أو ضع رابط صورة مباشر..." value="${esc(LSg('sc_site_logo', ''))}" />
+            <button class="btn text-xs" onclick="saveSiteLogoUrl()">حفظ الصورة</button>
+          </div>
         </div>
         <div class="card p-4 space-y-3">
           <h3 class="font-bold text-sm">إضافة امتحان متطور (اختر / صح وغلط / أكمل / مقالي)</h3>
@@ -1263,6 +1307,61 @@
       $('#nTxt').value = '';
       toast('تم إرسال الإشعار');
     };
+    function applySiteLogo() {
+      const logo = LSg('sc_site_logo', '');
+      const img = $('#siteLogoImg');
+      if (img && logo) img.src = logo;
+      const prev = $('#adminLogoPreview');
+      if (prev && logo) prev.src = logo;
+    }
+    window.uploadSiteLogo = (input) => {
+      const file = input?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        LSs('sc_site_logo', e.target.result);
+        applySiteLogo();
+        toast('تم تحديث صورة المنصة');
+      };
+      reader.readAsDataURL(file);
+    };
+    window.saveSiteLogoUrl = () => {
+      const url = ($('#siteLogoUrl')?.value || '').trim();
+      if (!url) return toast('أدخل رابط صورة أو اختر ملفاً');
+      LSs('sc_site_logo', url);
+      applySiteLogo();
+      toast('تم حفظ صورة المنصة');
+    };
+    window.addFile = () => {
+      const title = ($('#fTitle')?.value || '').trim();
+      const subject = ($('#fSub')?.value || '').trim();
+      if (!title) return toast('اكتب عنوان الملف أولاً');
+      if (!subject) return toast('اكتب اسم المادة أولاً');
+      const cost = Math.max(0, Number($('#fCost')?.value || 0));
+      const type = $('#fType')?.value || 'PDF';
+      const url = ($('#fUrl')?.value || '').trim();
+      const note = ($('#fNote')?.value || '').trim() || (cost ? `يتطلب ${cost} نقاط • ${type}` : `مجاني • ${type}`);
+      const files = LSg('sc_files', []);
+      files.unshift({
+        id: Date.now(),
+        title,
+        grade: $('#fGrade').value,
+        subject,
+        cost,
+        type,
+        url,
+        note
+      });
+      LSs('sc_files', files);
+      toast('تمت إضافة الملف بنجاح');
+      renderAdmin($('#view'));
+    };
+    window.deleteFile = (id) => {
+      const files = LSg('sc_files', []).filter(f => f.id !== id);
+      LSs('sc_files', files);
+      toast('تم حذف الملف');
+      renderAdmin($('#view'));
+    };
     window.toggleBanUser = (email) => {
       const users = LSg('sc_users', []).map(u => u.email === email ? { ...u, banned: !u.banned } : u);
       LSs('sc_users', users);
@@ -1309,25 +1408,57 @@
       const title = ($('#eTitle')?.value || '').trim();
       const subject = ($('#eSub')?.value || '').trim();
       const lines = ($('#eBulk')?.value || '').split('\n').map(l => l.trim()).filter(Boolean);
+
+      if (!title) return toast('اكتب اسم الامتحان أولاً');
+      if (!subject) return toast('اكتب اسم المادة أولاً');
+      if (!lines.length) return toast('اكتب سؤالاً واحداً على الأقل داخل مربع الأسئلة');
+
       const questions = lines.map(line => {
-        const p = line.split('|').map(x => x.trim());
+        const p = line.split('|').map(x => x.trim()).filter(Boolean);
         const kind = (p[0] || '').toUpperCase();
-        if (kind === 'TF') return { type: 'tf', points: 1, q: p[1], o: ['صح', 'خطأ'], a: p[2] === 'خطأ' ? 1 : 0 };
-        if (kind === 'FILL') return { type: 'fill', points: 1, q: p[1], answerText: p[2] || '' };
-        if (kind === 'ESSAY') return { type: 'essay', points: 2, q: p[1] };
+
+        // صيغة صح وغلط
+        if (kind === 'TF' && p[1]) {
+          return { type: 'tf', points: 1, q: p[1], o: ['صح', 'خطأ'], a: p[2] === 'خطأ' ? 1 : 0 };
+        }
+        // صيغة أكمل
+        if (kind === 'FILL' && p[1]) {
+          return { type: 'fill', points: 1, q: p[1], answerText: p[2] || '' };
+        }
+        // صيغة مقالي
+        if (kind === 'ESSAY' && p[1]) {
+          return { type: 'essay', points: 2, q: p[1] };
+        }
+        // صيغة اختيار من متعدد
         const start = kind === 'MCQ' ? 1 : 0;
-        if (!p[start] || p.slice(start+1).length < 2) return null;
-        return { type: 'mcq', points: 1, q: p[start], o: p.slice(start+1), a: 0 };
+        const qText = p[start];
+        const opts = p.slice(start + 1);
+        if (qText && opts.length >= 2) {
+          return { type: 'mcq', points: 1, q: qText, o: opts, a: 0 };
+        }
+        // لو تم كتابة السؤال بشكل مباشر بدون "|" أو باختيار واحد يتحول لسؤال مقالي تلقائياً
+        return { type: 'essay', points: 2, q: line };
       }).filter(Boolean);
-      if (!title || !subject || !questions.length) return toast('أكمل البيانات وأضف سؤالاً واحداً على الأقل');
+
       const es = LSg('sc_exams', []);
-      es.unshift({ id: Date.now(), title, grade: $('#eGrade').value, subject, minutes: Number($('#eMin').value||15), singleAttempt: $('#eSingle')?.checked, practiceMode: $('#ePractice')?.checked, shuffleQ: $('#eShuffle')?.checked, questions });
+      es.unshift({
+        id: Date.now(),
+        title,
+        grade: $('#eGrade').value,
+        subject,
+        minutes: Number($('#eMin').value || 15),
+        singleAttempt: $('#eSingle')?.checked,
+        practiceMode: $('#ePractice')?.checked,
+        shuffleQ: $('#eShuffle')?.checked,
+        questions
+      });
       LSs('sc_exams', es);
-      toast(`تم نشر الامتحان (${questions.length} سؤال)`);
+      toast(`تم نشر الامتحان بنجاح (${questions.length} سؤال)`);
       renderAdmin($('#view'));
     };
 
     seed();
+    applySiteLogo();
     const savedTheme = LSg('sc_theme', 'dark');
     document.documentElement.setAttribute('data-theme', savedTheme);
     $('#themeIcon').className = savedTheme === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
