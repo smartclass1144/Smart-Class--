@@ -167,10 +167,13 @@
   <nav id="nav" class="nav hidden">
     <button data-tab="home" onclick="openTab('home')"><i class="fa-solid fa-house"></i>الرئيسية</button>
     <button data-tab="exams" onclick="openTab('exams')"><i class="fa-solid fa-file-pen"></i>الامتحانات</button>
+    <button data-tab="slides" onclick="openTab('slides')"><i class="fa-solid fa-layer-group"></i>الشرايح</button>
     <button data-tab="study" onclick="openTab('study')"><i class="fa-solid fa-stopwatch"></i>ذاكر معايا</button>
     <button data-tab="forum" onclick="openTab('forum')"><i class="fa-solid fa-comments"></i>المنتدى</button>
-    <button data-tab="support" onclick="openTab('support')"><i class="fa-solid fa-headset"></i>الدعم</button>
     <button data-tab="honor" onclick="openTab('honor')"><i class="fa-solid fa-trophy"></i>الشرف</button>
+    <button data-tab="parent" onclick="openTab('parent')"><i class="fa-solid fa-user-shield"></i>ولي الأمر</button>
+    <button data-tab="support" onclick="openTab('support')"><i class="fa-solid fa-headset"></i>الدعم</button>
+    <button data-tab="guide" onclick="openTab('guide')"><i class="fa-solid fa-circle-question"></i>تعليمات</button>
     <button data-tab="profile" onclick="openTab('profile')"><i class="fa-solid fa-user"></i>حسابي</button>
   </nav>
 
@@ -181,16 +184,17 @@
     const LSs = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
     const esc = (s) => String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
 
-    // Global runtime state referenced across views, exams, study, and forum modules
+    // Global runtime state
     let U = LSg('sc_current_user', null);
     let currentTab = 'home';
     let activeExam = null;
     let examTimer = null;
+    let examTabLeaves = 0;
     let studyTimer = null;
     let studyMode = 'focus';
     let studySec = 25 * 60;
     let selectedPeerEmail = '';
-    const studyEmojis = [];
+    const studyEmojis = LSg('sc_study_emojis', []);
     let forumReplyTo = '';
     let smsOtpCode = '';
     let smsPhonePending = '';
@@ -200,8 +204,13 @@
     let firebaseConfirmationResult = null;
     let recaptchaVerifier = null;
     let pendingSocialUser = null;
+    let focusAudioCtx = null;
+    let focusNoiseNode = null;
+    let slideIdx = 0;
+    let slideTimer = null;
+    let slideFontSize = 18;
 
-    // Academic grades, tracks, and helper functions required by auth, onboarding, and views
+    // Academic grades, tracks, and helper functions
     const BAC = 'الصف الثاني بكالوريا';
     const GRADES = [
       'الصف الثالث الإعدادي',
@@ -257,6 +266,9 @@
       }
       U = null;
       localStorage.removeItem('sc_current_user');
+      clearInterval(examTimer);
+      clearInterval(studyTimer);
+      clearInterval(slideTimer);
       $('#topbar').classList.add('hidden');
       $('#nav').classList.add('hidden');
       renderAuth('login');
@@ -268,7 +280,15 @@
       t.textContent = msg;
       t.classList.remove('hidden');
       clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+      window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2800);
+    }
+
+    function getLevelInfo(pts = 0) {
+      if (pts >= 200) return { name: 'أسطورة', badge: '👑', next: 500 };
+      if (pts >= 100) return { name: 'متفوق', badge: '💎', next: 200 };
+      if (pts >= 50) return { name: 'مجتهد', badge: '🥇', next: 100 };
+      if (pts >= 15) return { name: 'مثابر', badge: '🥈', next: 50 };
+      return { name: 'مبتدئ', badge: '🥉', next: 15 };
     }
 
     function renderAuth(mode = 'login') {
@@ -280,7 +300,8 @@
           <input id="sEmail" class="inp" placeholder="البريد الإلكتروني" />
           <input id="sName" class="inp" placeholder="الاسم الكامل" />
           ${isSignup ? `
-            <input id="sPhone" class="inp" placeholder="رقم الهاتف" />
+            <input id="sPhone" class="inp" placeholder="رقم هاتف الطالب" />
+            <input id="sParentPhone" class="inp" placeholder="رقم ولي الأمر (للتقارير والمتابعة)" />
             <select id="sGender" class="inp"><option value="ذكر">ذكر</option><option value="أنثى">أنثى</option></select>
             <select id="sGrade" class="inp" onchange="toggleSignupBac()">
               ${GRADES.map(g => `<option value="${g}">${g}</option>`).join('')}
@@ -343,10 +364,17 @@
       const users = LSg('sc_users', []);
       const found = users.find(u => u.email === email);
       if (found) {
+        if (found.banned) return toast('تم حظر هذا الحساب، تواصل مع الإدارة');
         saveUser(found);
         startApp();
       } else {
-        pendingSocialUser = { email, name: nameRaw, phone: '', provider: 'email', points: 0, unlocked: [], results: [], mistakes: [] };
+        pendingSocialUser = {
+          email, name: nameRaw, phone: '', parentPhone: '',
+          parentCode: String(Math.floor(100000 + Math.random() * 900000)),
+          provider: 'email', points: 0, streak: 1, studyMinutes: 0,
+          unlocked: [], doneLessons: [], favLessons: [], goals: ['', '', ''],
+          results: [], mistakes: [], teacherNote: ''
+        };
         renderSocialOnboarding();
       }
     };
@@ -354,33 +382,67 @@
     function seed() {
       if (!LSg('sc_users', null)) {
         LSs('sc_users', [
-          { email: 'sara@demo.local', name: 'سارة أحمد', phone: '01000000001', gender: 'أنثى', grade: 'الصف الثالث الثانوي', points: 15, online: true, results: [], mistakes: [] },
-          { email: 'omar@demo.local', name: 'عمر حسن', phone: '01000000002', gender: 'ذكر', grade: 'الصف الثالث الثانوي', points: 20, online: true, results: [], mistakes: [] }
+          {
+            email: 'sara@demo.local', name: 'سارة أحمد', phone: '01000000001', parentPhone: '01100000001',
+            parentCode: '112233', gender: 'أنثى', grade: 'الصف الثالث الثانوي',
+            points: 35, streak: 5, studyMinutes: 140, online: true, banned: false,
+            doneLessons: [], favLessons: [], goals: ['مراجعة النحو', 'حل امتحان فيزياء', 'حفظ 10 كلمات إنجليزي'],
+            results: [{ examTitle: 'اختبار نحو سريع', score: 90, bonus: 5, date: new Date().toLocaleDateString('ar-EG') }],
+            mistakes: [], teacherNote: 'أداء ممتاز استمري!'
+          },
+          {
+            email: 'omar@demo.local', name: 'عمر حسن', phone: '01000000002', parentPhone: '01100000002',
+            parentCode: '445566', gender: 'ذكر', grade: 'الصف الثالث الثانوي',
+            points: 55, streak: 7, studyMinutes: 210, online: true, banned: false,
+            doneLessons: [], favLessons: [], goals: ['تلخيص الباب الأول', 'حل 15 سؤال'],
+            results: [{ examTitle: 'اختبار شامل', score: 85, bonus: 5, date: new Date().toLocaleDateString('ar-EG') }],
+            mistakes: [], teacherNote: 'ممتاز في حل المسائل!'
+          }
         ]);
       }
       if (!LSg('sc_files', null)) {
         LSs('sc_files', [
-          { id: 1, title: 'ملخص النحو الشامل', grade: 'الصف الثالث الثانوي', subject: 'عربي', cost: 0, note: 'مجاني' },
-          { id: 2, title: 'بنك مسائل الفيزياء', grade: 'الصف الثالث الثانوي', subject: 'فيزياء', cost: 5, note: 'يتطلب 5 نقاط' }
+          { id: 1, title: 'ملخص النحو الشامل', grade: 'الصف الثالث الثانوي', subject: 'عربي', cost: 0, note: 'مجاني • PDF', type: 'PDF' },
+          { id: 2, title: 'بنك مسائل الفيزياء', grade: 'الصف الثالث الثانوي', subject: 'فيزياء', cost: 5, note: 'يتطلب 5 نقاط', type: 'PDF' },
+          { id: 3, title: 'شرح الدوال التفاضلية', grade: 'الصف الثالث الثانوي', subject: 'رياضيات', cost: 0, note: 'فيديو يوتيوب', type: 'video', url: 'https://www.youtube.com/results?search_query=شرح+تفاضل+ثالثة+ثانوي' }
+        ]);
+      }
+      if (!LSg('sc_slides', null)) {
+        LSs('sc_slides', [
+          { id: 1, subject: 'عربي', title: 'ملخص البلاغة (التشبيه)', text: 'التشبيه هو عقد مقارنة بين شيئين اشتركا في صفة وزاد أحدهما على الآخر، وأركانه: المشبه، المشبه به، الأداة، وجه الشبه.' },
+          { id: 2, subject: 'فيزياء', title: 'قانون أوم', text: 'شدة التيار المار في موصل تتناسب طردياً مع فرق الجهد بين طرفيه عند ثبوت درجة الحرارة: V = I × R.' },
+          { id: 3, subject: 'إنجليزي', title: 'Present Perfect Tense', text: 'Form: have/has + P.P. Use it for actions that happened at an unspecified time or have an effect on the present.' }
         ]);
       }
       if (!LSg('sc_exams', null)) {
-        const subjectsPool = ['عربي', 'إنجليزي', 'رياضيات', 'فيزياء', 'كيمياء', 'أحياء', 'تاريخ'];
-        const questions = Array.from({ length: 200 }, (_, i) => ({
-          q: `سؤال تدريبي رقم ${i + 1} في ${subjectsPool[i % subjectsPool.length]}؟`,
-          o: ['الاختيار الصحيح', 'اختيار بديل أ', 'اختيار بديل ب'],
-          a: 0
-        }));
         LSs('sc_exams', [
-          { id: 101, title: 'اختبار شامل (200 سؤال)', grade: 'الصف الثالث الثانوي', subject: 'عربي', minutes: 60, questions }
+          {
+            id: 101, title: 'امتحان تدريبي شامل (متعدد الأنواع)', grade: 'الصف الثالث الثانوي', subject: 'عربي',
+            minutes: 20, singleAttempt: false, practiceMode: false, shuffleQ: true, shuffleO: true,
+            openAt: '', closeAt: '',
+            questions: [
+              { type: 'mcq', difficulty: 'سهل', points: 2, q: 'أين تقع مدينة القاهرة؟', o: ['مصر', 'الأردن', 'السودان', 'ليبيا'], a: 0, explain: 'القاهرة هي عاصمة جمهورية مصر العربية.' },
+              { type: 'tf', difficulty: 'سهل', points: 1, q: 'الفاعل مرفوع دائماً في اللغة العربية.', o: ['صح', 'خطأ'], a: 0, explain: 'الفاعل من المرفوعات دائماً.' },
+              { type: 'fill', difficulty: 'متوسط', points: 2, q: 'مفرد كلمة (علماء) هو ....... .', answerText: 'عالم', explain: 'مفرد علماء هو عالم.' },
+              { type: 'essay', difficulty: 'صعب', points: 3, q: 'اشرح بإيجاز أهمية القراءة في بناء الفرد والمجتمع.', explain: 'سؤال مقالي يصححه المدرس يدوياً.' }
+            ]
+          }
         ]);
       }
-      if (!LSg('sc_forum', null)) LSs('sc_forum', []);
+      if (!LSg('sc_forum', null)) {
+        LSs('sc_forum', [
+          { id: 1, author: 'الإدارة', text: 'مرحباً بجميع الطلاب! يرجى الالتزام بالأسماء الحقيقية وتبادل الفائدة العلمية.', pinned: true, reports: 0 }
+        ]);
+      }
+      if (!LSg('sc_poll', null)) {
+        LSs('sc_poll', { question: 'ما المادة التي تحتاجون مراجعتها ليلة الامتحان؟', options: [{ label: 'عربي', votes: 5 }, { label: 'فيزياء', votes: 8 }, { label: 'إنجليزي', votes: 3 }] });
+      }
       if (!LSg('sc_support', null)) LSs('sc_support', []);
-      if (!LSg('sc_notifs', null)) LSs('sc_notifs', [{ id: 1, text: 'أهلاً بك في منصة سمارت كلاس!' }]);
+      if (!LSg('sc_reports', null)) LSs('sc_reports', []);
+      if (!LSg('sc_notifs', null)) LSs('sc_notifs', [{ id: 1, text: 'أهلاً بك في منصة سمارت كلاس المحدّثة!' }]);
     }
 
-    // Real Firebase Auth initialization (requires setting window.SC_FIREBASE_CONFIG in hosting/environment)
+    // Firebase Auth optional init
     async function initRealFirebaseAuth() {
       try {
         const cfg = window.SC_FIREBASE_CONFIG || (typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null);
@@ -394,15 +456,9 @@
         firebaseProviderGoogle = new authMod.GoogleAuthProvider();
         window._scAuthMod = authMod;
         firebaseReady = true;
-
-        // Complete pending Google redirect login if browser blocked popup
         const redirectRes = await authMod.getRedirectResult(firebaseAuth);
-        if (redirectRes?.user) {
-          beginProfileCompletion(redirectRes.user, 'google');
-        }
-      } catch (e) {
-        firebaseReady = false;
-      }
+        if (redirectRes?.user) beginProfileCompletion(redirectRes.user, 'google');
+      } catch (e) { firebaseReady = false; }
     }
     initRealFirebaseAuth();
 
@@ -412,6 +468,7 @@
       const phone = rawUser.phoneNumber || rawUser.phone || '';
       const existing = users.find(x => (email && x.email === email) || (phone && x.phone === phone));
       if (existing && existing.grade) {
+        if (existing.banned) return toast('تم حظر هذا الحساب');
         saveUser({ ...existing, provider: existing.provider || provider });
         startApp();
         return;
@@ -419,24 +476,22 @@
       pendingSocialUser = {
         email: email || `${phone || Date.now()}@${provider}.local`,
         name: rawUser.displayName || rawUser.name || '',
-        phone,
-        provider,
-        points: existing?.points || 0,
-        unlocked: existing?.unlocked || [],
-        results: existing?.results || [],
-        mistakes: existing?.mistakes || []
+        phone, parentPhone: '',
+        parentCode: String(Math.floor(100000 + Math.random() * 900000)),
+        provider, points: 0, streak: 1, studyMinutes: 0,
+        unlocked: [], doneLessons: [], favLessons: [], goals: ['', '', ''],
+        results: [], mistakes: [], teacherNote: ''
       };
       renderSocialOnboarding();
     }
 
     function renderSocialOnboarding() {
-      const u = pendingSocialUser || { provider: 'google', name: '', phone: '' };
-      const isPhone = u.provider === 'sms';
+      const u = pendingSocialUser || { provider: 'google', name: '' };
       $('#view').innerHTML = `
         <div class="max-w-md mx-auto card p-6 space-y-3 mt-6">
           <h2 class="text-xl font-extrabold text-center" style="color: var(--primary);">إكمال بيانات الحساب</h2>
-          <p class="text-xs text-center" style="color: var(--muted);">${isPhone ? 'تم تأكيد رقم الهاتف — اكتب اسمك واختر صفك الدراسي' : 'تم الدخول بحساب جوجل — اختر صفك الدراسي'}</p>
           <input id="onName" class="inp" placeholder="الاسم الكامل" value="${esc(u.name || '')}" />
+          <input id="onParentPhone" class="inp" placeholder="رقم ولي الأمر (اختياري)" />
           <select id="onGrade" class="inp" onchange="toggleOnBacFields()">
             ${GRADES.map(g => `<option value="${g}">${g}</option>`).join('')}
           </select>
@@ -451,37 +506,28 @@
       `;
       toggleOnBacFields();
     }
-
     window.toggleOnBacFields = () => {
-      const g = $('#onGrade')?.value;
       const box = $('#onBacBox');
       if (!box) return;
-      if (g === BAC) { box.classList.remove('hidden'); fillOnElectives(); }
+      if ($('#onGrade')?.value === BAC) { box.classList.remove('hidden'); fillOnElectives(); }
       else box.classList.add('hidden');
     };
     window.fillOnElectives = () => {
-      const t = $('#onTrack')?.value;
       const el = $('#onElective');
-      if (!el) return;
-      el.innerHTML = (TRACKS_BAC[t] || []).map(s => `<option value="${s}">مادة اختيارية: ${s}</option>`).join('');
+      if (el) el.innerHTML = (TRACKS_BAC[$('#onTrack')?.value] || []).map(s => `<option value="${s}">مادة اختيارية: ${s}</option>`).join('');
     };
     window.finishSocialOnboarding = () => {
       const name = ($('#onName')?.value || '').trim();
       if (!name) return toast('اكتب الاسم الكامل أولاً');
       const grade = $('#onGrade').value;
-      const track = grade === BAC ? $('#onTrack').value : '';
-      const elective = grade === BAC ? $('#onElective').value : '';
-      const finalUser = {
-        ...pendingSocialUser,
-        name,
-        gender: 'ذكر',
-        grade,
-        track,
-        elective
-      };
+      saveUser({
+        ...pendingSocialUser, name,
+        parentPhone: ($('#onParentPhone')?.value || '').trim(),
+        gender: 'ذكر', grade,
+        track: grade === BAC ? $('#onTrack').value : '',
+        elective: grade === BAC ? $('#onElective').value : ''
+      });
       pendingSocialUser = null;
-      saveUser(finalUser);
-      toast('تم حفظ بياناتك بنجاح');
       startApp();
     };
 
@@ -491,18 +537,17 @@
       const phone = ($('#sPhone').value || '').trim();
       if (!email || !name || !phone) return toast('أكمل البيانات المطلوبة');
       const grade = $('#sGrade').value;
-      const track = grade === BAC ? $('#sTrack').value : '';
-      const elective = grade === BAC ? $('#sElective').value : '';
-      const u = {
+      saveUser({
         email, name, phone,
-        gender: $('#sGender').value,
-        grade, track, elective,
-        points: 0,
-        unlocked: [],
-        results: [],
-        mistakes: []
-      };
-      saveUser(u);
+        parentPhone: ($('#sParentPhone')?.value || '').trim(),
+        parentCode: String(Math.floor(100000 + Math.random() * 900000)),
+        gender: $('#sGender').value, grade,
+        track: grade === BAC ? $('#sTrack').value : '',
+        elective: grade === BAC ? $('#sElective').value : '',
+        points: 0, streak: 1, studyMinutes: 0,
+        unlocked: [], doneLessons: [], favLessons: [], goals: ['', '', ''],
+        results: [], mistakes: [], teacherNote: ''
+      });
       startApp();
     };
 
@@ -515,12 +560,9 @@
           return;
         } catch (err) {
           if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/cancelled-popup-request') {
-            try {
-              await signInWithRedirect(firebaseAuth, firebaseProviderGoogle);
-              return;
-            } catch (e2) {}
+            try { await signInWithRedirect(firebaseAuth, firebaseProviderGoogle); return; } catch {}
           }
-          toast('تم التحويل للوضع المحلي (أضف الدومين في Firebase لتفعيل جوجل الحقيقي)');
+          toast('تم التحويل للوضع المحلي لتسجيل جوجل');
         }
       }
       beginProfileCompletion({ email: 'student.google@gmail.com', displayName: 'طالب جوجل' }, 'google');
@@ -530,44 +572,13 @@
       const phone = ($('#smsPhone')?.value || '').trim();
       const digits = phone.replace(/[^\d]/g, '');
       if (digits.length < 8) return toast('أدخل رقم هاتف صحيح');
-      const intlPhone = phone.startsWith('+') ? phone : (digits.startsWith('20') ? `+${digits}` : `+2${digits.replace(/^0/, '0')}`);
       smsPhonePending = phone;
-
-      if (firebaseReady && firebaseAuth && window._scAuthMod) {
-        try {
-          const { RecaptchaVerifier, signInWithPhoneNumber } = window._scAuthMod;
-          if (!recaptchaVerifier) {
-            recaptchaVerifier = new RecaptchaVerifier(firebaseAuth, 'recaptcha-container', { size: 'invisible' });
-          }
-          firebaseConfirmationResult = await signInWithPhoneNumber(firebaseAuth, intlPhone, recaptchaVerifier);
-          $('#smsVerifyRow')?.classList.remove('hidden');
-          toast('تم إرسال رمز SMS الحقيقي إلى هاتفك');
-          return;
-        } catch (err) {
-          toast('تعذر إرسال SMS الحقيقي؛ تم تفعيل رمز تحقق محلي مؤقت');
-        }
-      }
-
       smsOtpCode = String(Math.floor(100000 + Math.random() * 900000));
       $('#smsVerifyRow')?.classList.remove('hidden');
       toast(`رمز التحقق: ${smsOtpCode}`);
     };
-
-    window.verifySmsCode = async () => {
+    window.verifySmsCode = () => {
       const code = ($('#smsCodeInput')?.value || '').trim();
-      if (!code) return toast('أدخل رمز التحقق');
-
-      if (firebaseReady && firebaseConfirmationResult) {
-        try {
-          const res = await firebaseConfirmationResult.confirm(code);
-          firebaseConfirmationResult = null;
-          beginProfileCompletion({ phoneNumber: res.user.phoneNumber || smsPhonePending, displayName: '' }, 'sms');
-          return;
-        } catch (err) {
-          return toast('رمز التحقق غير صحيح: ' + (err?.code || ''));
-        }
-      }
-
       if (!smsOtpCode || code !== smsOtpCode) return toast('رمز التحقق غير صحيح');
       smsOtpCode = '';
       beginProfileCompletion({ phone: smsPhonePending, name: '' }, 'sms');
@@ -585,108 +596,183 @@
       const v = $('#view');
       if (tab === 'home') return renderHome(v);
       if (tab === 'exams') return renderExams(v);
+      if (tab === 'slides') return renderSlides(v);
       if (tab === 'study') return renderStudy(v);
       if (tab === 'forum') return renderForum(v);
-      if (tab === 'support') return renderSupport(v);
       if (tab === 'honor') return renderHonor(v);
+      if (tab === 'parent') return renderParent(v);
+      if (tab === 'support') return renderSupport(v);
+      if (tab === 'guide') return renderGuide(v);
       if (tab === 'profile') return renderProfile(v);
       if (tab === 'notif') return renderNotifs(v);
       if (tab === 'admin') return renderAdmin(v);
     }
 
+    // ==================== HOME ====================
     function renderHome(v) {
       const subs = mySubjects();
       const files = LSg('sc_files', []).filter(f => f.grade === U.grade && subs.includes(f.subject));
       const exams = LSg('sc_exams', []).filter(e => e.grade === U.grade && subs.includes(e.subject));
+      const lvl = getLevelInfo(U.points || 0);
+      const goals = U.goals || ['', '', ''];
       v.innerHTML = `
         <div class="card p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="text-xl font-extrabold">أهلاً ${esc(U.name)}</h2>
-            <p class="text-xs" style="color: var(--muted);">${esc(U.grade)} ${U.track ? '• ' + esc(U.track) : ''} ${U.elective ? '• ' + esc(U.elective) : ''}</p>
+            <h2 class="text-xl font-extrabold">أهلاً ${esc(U.name)} ${lvl.badge}</h2>
+            <p class="text-xs" style="color: var(--muted);">${esc(U.grade)} • مستوى: ${lvl.name} • 🔥 ${U.streak || 1} أيام متتالية</p>
           </div>
-          <div class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-teal-500/20 text-teal-300">نقاطك: ${U.points || 0}</div>
+          <div class="flex gap-2">
+            <div class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-teal-500/20 text-teal-300">نقاطك: ${U.points || 0}</div>
+          </div>
         </div>
-        ${U.grade === BAC ? `
-          <div class="card p-4 flex flex-wrap items-center justify-between gap-2">
-            <span class="text-xs font-bold">تغيير المادة الاختيارية لمسارك:</span>
-            <select class="inp max-w-xs" onchange="U.elective=this.value;saveUser(U);openTab('home')">
-              ${(TRACKS_BAC[U.track] || []).map(s => `<option value="${s}" ${U.elective===s?'selected':''}>${s}</option>`).join('')}
-            </select>
+        ${U.teacherNote ? `<div class="card p-3 text-xs border-teal-500/40"><b style="color: var(--primary);">ملاحظة المدرس لك:</b> ${esc(U.teacherNote)}</div>` : ''}
+        <div class="card p-4 space-y-2">
+          <div class="flex justify-between items-center">
+            <h3 class="font-bold text-sm">3 أهداف لليوم</h3>
+            <span class="text-[11px]" style="color: var(--muted);">ساعات مذاكرة: ${((U.studyMinutes || 0)/60).toFixed(1)} س</span>
           </div>
-        ` : ''}
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            ${[0,1,2].map(i => `<input class="inp text-xs" placeholder="هدف ${i+1}" value="${esc(goals[i] || '')}" onchange="saveGoal(${i}, this.value)" />`).join('')}
+          </div>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-          ${subs.map(s => `
-            <div class="card p-4 space-y-2">
-              <div class="font-bold text-base">${esc(s)}</div>
-              <div class="text-xs" style="color: var(--muted);">
-                ${files.filter(f => f.subject === s).length} ملف • ${exams.filter(e => e.subject === s).length} امتحان
+          ${subs.map(s => {
+            const sf = files.filter(f => f.subject === s);
+            const doneCount = sf.filter(f => (U.doneLessons || []).includes(f.id)).length;
+            const pct = sf.length ? Math.round((doneCount / sf.length) * 100) : 0;
+            return `
+              <div class="card p-4 space-y-2">
+                <div class="flex justify-between items-center">
+                  <div class="font-bold text-base">${esc(s)}</div>
+                  <span class="text-[11px] font-bold" style="color: var(--primary);">${pct}%</span>
+                </div>
+                <div class="w-full h-1.5 rounded-full bg-slate-700/50 overflow-hidden"><div class="h-full bg-teal-400" style="width:${pct}%"></div></div>
+                <div class="text-xs" style="color: var(--muted);">${sf.length} درس/ملف • ${exams.filter(e => e.subject === s).length} امتحان</div>
+                <button class="btn-ghost w-full text-xs" onclick="openSubjectFiles('${esc(s)}')">عرض الدروس والملفات</button>
               </div>
-              <button class="btn-ghost w-full text-xs" onclick="openSubjectFiles('${esc(s)}')">عرض الملفات</button>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
       `;
     }
+    window.saveGoal = (i, val) => {
+      U.goals = U.goals || ['', '', ''];
+      U.goals[i] = val;
+      saveUser(U);
+      toast('تم حفظ الهدف');
+    };
 
     window.openSubjectFiles = (sub) => {
       const files = LSg('sc_files', []).filter(f => f.grade === U.grade && f.subject === sub);
       $('#view').innerHTML = `
         <div class="flex items-center justify-between">
-          <h2 class="text-lg font-extrabold">ملفات ${esc(sub)}</h2>
+          <h2 class="text-lg font-extrabold">دروس وملفات ${esc(sub)}</h2>
           <button class="btn-ghost text-xs" onclick="openTab('home')">رجوع</button>
         </div>
         <div class="space-y-2">
           ${files.length ? files.map(f => {
             const unlocked = !f.cost || (U.unlocked || []).includes(f.id);
+            const isDone = (U.doneLessons || []).includes(f.id);
+            const isFav = (U.favLessons || []).includes(f.id);
             return `
-              <div class="card p-4 flex items-center justify-between gap-3">
+              <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div class="font-bold">${esc(f.title)}</div>
                   <div class="text-xs" style="color: var(--muted);">${esc(f.note || '')}</div>
                 </div>
-                ${unlocked
-                  ? `<span class="px-3 py-1 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300">متاح</span>`
-                  : `<button class="btn text-xs" onclick="unlockFile(${f.id}, ${f.cost})">فتح بـ ${f.cost} نقاط</button>`
-                }
+                <div class="flex gap-1.5 items-center">
+                  <button class="btn-ghost text-xs py-1 px-2" onclick="toggleFavLesson(${f.id}, '${esc(sub)}')" title="مفضلة">${isFav ? '❤️' : '🤍'}</button>
+                  <button class="btn-ghost text-xs py-1 px-2" onclick="toggleDoneLesson(${f.id}, '${esc(sub)}')">${isDone ? '✅ خلصت الدرس' : 'تحديد كمكتمل'}</button>
+                  ${unlocked
+                    ? (f.url ? `<a target="_blank" href="${esc(f.url)}" class="btn text-xs py-1.5">فتح</a>` : `<span class="px-3 py-1 rounded-xl text-xs font-bold bg-emerald-500/20 text-emerald-300">متاح</span>`)
+                    : `<button class="btn text-xs py-1.5" onclick="unlockFile(${f.id}, ${f.cost}, '${esc(sub)}')">فتح بـ ${f.cost} نقاط</button>`}
+                </div>
               </div>
             `;
           }).join('') : '<div class="card p-4 text-xs" style="color: var(--muted);">لا توجد ملفات لهذه المادة بعد.</div>'}
         </div>
       `;
     };
-
-    window.unlockFile = (id, cost) => {
-      if ((U.points || 0) < cost) return toast('نقاطك غير كافية (احصل على 5 نقاط في الامتحان من 80% لـ 100%)');
+    window.toggleDoneLesson = (id, sub) => {
+      U.doneLessons = U.doneLessons || [];
+      U.doneLessons = U.doneLessons.includes(id) ? U.doneLessons.filter(x => x !== id) : [...U.doneLessons, id];
+      saveUser(U);
+      openSubjectFiles(sub);
+    };
+    window.toggleFavLesson = (id, sub) => {
+      U.favLessons = U.favLessons || [];
+      U.favLessons = U.favLessons.includes(id) ? U.favLessons.filter(x => x !== id) : [...U.favLessons, id];
+      saveUser(U);
+      openSubjectFiles(sub);
+    };
+    window.unlockFile = (id, cost, sub) => {
+      if ((U.points || 0) < cost) return toast('نقاطك غير كافية');
       U.points -= cost;
       U.unlocked = [...(U.unlocked || []), id];
       saveUser(U);
       toast('تم فتح الملف بنجاح');
-      openTab('home');
+      openSubjectFiles(sub);
     };
 
+    // ==================== EXAMS ====================
     function renderExams(v) {
       const subs = mySubjects();
       const exams = LSg('sc_exams', []).filter(e => e.grade === U.grade && subs.includes(e.subject));
       v.innerHTML = `
-        <h2 class="text-lg font-extrabold">الامتحانات المتاحة لصفك</h2>
+        <div class="flex flex-wrap justify-between items-center gap-2">
+          <h2 class="text-lg font-extrabold">الامتحانات المتاحة لصفك</h2>
+          ${(U.mistakes || []).length ? `<button class="btn-ghost text-xs" onclick="startMistakesExam()">🔁 إعادة أسئلة الغلط (${U.mistakes.length})</button>` : ''}
+        </div>
         <div class="space-y-3">
-          ${exams.length ? exams.map(e => `
-            <div class="card p-4 flex items-center justify-between gap-3">
-              <div>
-                <div class="font-bold">${esc(e.title)}</div>
-                <div class="text-xs" style="color: var(--muted);">${esc(e.subject)} • ${e.minutes} دقائق • ${e.questions.length} أسئلة</div>
+          ${exams.length ? exams.map(e => {
+            const done = (U.results || []).some(r => r.examId === e.id);
+            const blocked = e.singleAttempt && done;
+            return `
+              <div class="card p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="font-bold">${esc(e.title)} ${e.practiceMode ? '<span class="text-[10px] text-amber-300">(تدريبي)</span>' : ''}</div>
+                  <div class="text-xs" style="color: var(--muted);">${esc(e.subject)} • ${e.minutes} د • ${e.questions.length} سؤال ${e.singleAttempt ? '• محاولة واحدة' : ''}</div>
+                </div>
+                ${blocked
+                  ? `<span class="text-xs text-rose-300 font-bold">تم التسليم سابقاً</span>`
+                  : `<button class="btn text-xs" onclick="startExam(${e.id})">ابدأ الامتحان</button>`}
               </div>
-              <button class="btn text-xs" onclick="startExam(${e.id})">ابدأ الامتحان</button>
-            </div>
-          `).join('') : '<div class="card p-4 text-xs" style="color: var(--muted);">لا توجد امتحانات لصفك حالياً.</div>'}
+            `;
+          }).join('') : '<div class="card p-4 text-xs" style="color: var(--muted);">لا توجد امتحانات لصفك حالياً.</div>'}
         </div>
       `;
     }
 
+    function shuffleArr(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    window.startMistakesExam = () => {
+      const qs = (U.mistakes || []).map(m => ({ type: 'fill', q: m.q, answerText: m.rightAns, points: 1, explain: 'من بنك أخطائك السابق' }));
+      if (!qs.length) return;
+      launchExamObject({ id: 'mistakes_' + Date.now(), title: 'إعادة أسئلة الغلط', subject: 'مراجعة', minutes: 10, practiceMode: true, questions: qs });
+    };
+
     window.startExam = (id) => {
       const e = LSg('sc_exams', []).find(x => x.id === id);
       if (!e) return;
-      activeExam = { e, answers: {}, left: (e.minutes || 5) * 60 };
+      const now = Date.now();
+      if (e.openAt && now < new Date(e.openAt).getTime()) return toast('الامتحان لم يُفتح بعد');
+      if (e.closeAt && now > new Date(e.closeAt).getTime()) return toast('انتهى موعد الامتحان');
+      launchExamObject(e);
+    };
+
+    function launchExamObject(origExam) {
+      let qs = origExam.questions.map(q => ({ ...q }));
+      if (origExam.shuffleQ) qs = shuffleArr(qs);
+      const saved = LSg(`sc_autosave_${origExam.id}`, {});
+      examTabLeaves = 0;
+      activeExam = { e: { ...origExam, questions: qs }, answers: saved, flagged: {}, left: (origExam.minutes || 10) * 60 };
       $('#watermark').textContent = `${U.name} • ${U.phone || ''}`;
       $('#watermark').classList.remove('hidden');
       document.addEventListener('visibilitychange', onExamHide);
@@ -698,26 +784,67 @@
         if (activeExam.left <= 0) submitExam(true);
       }, 1000);
       renderActiveExam();
-    };
+    }
 
     function onExamHide() {
-      if (activeExam && document.hidden) $('#blackout').style.display = 'flex';
+      if (activeExam && document.hidden) {
+        examTabLeaves++;
+        $('#blackout').style.display = 'flex';
+      }
     }
     window.hideBlackout = () => { $('#blackout').style.display = 'none'; };
 
+    window.setExamAns = (qi, val) => {
+      if (!activeExam) return;
+      activeExam.answers[qi] = val;
+      LSs(`sc_autosave_${activeExam.e.id}`, activeExam.answers);
+      const btn = $(`#qmap_${qi}`);
+      if (btn) btn.className = 'w-8 h-8 rounded-lg text-xs font-bold bg-teal-500/30 border border-teal-400';
+    };
+    window.toggleFlagQ = (qi) => {
+      if (!activeExam) return;
+      activeExam.flagged[qi] = !activeExam.flagged[qi];
+      renderActiveExam();
+    };
+    window.reportQuestion = (qText) => {
+      const reps = LSg('sc_reports', []);
+      reps.unshift({ id: Date.now(), from: U.name, q: qText, date: new Date().toLocaleDateString('ar-EG') });
+      LSs('sc_reports', reps);
+      toast('تم الإبلاغ عن السؤال وسيتم مراجعته من الإدارة');
+    };
+
     function renderActiveExam() {
-      const { e, answers, left } = activeExam;
+      const { e, answers, flagged, left } = activeExam;
       $('#view').innerHTML = `
-        <div class="card p-4 flex items-center justify-between">
-          <div class="font-extrabold">${esc(e.title)}</div>
+        <div class="card p-4 flex flex-wrap items-center justify-between gap-2 sticky top-16 z-20">
+          <div>
+            <div class="font-extrabold">${esc(e.title)}</div>
+            <div class="text-[11px]" style="color: var(--muted);">مرات الخروج: ${examTabLeaves} • حفظ تلقائي مفعل</div>
+          </div>
           <div id="examClock" class="px-3 py-1 rounded-xl font-mono font-bold bg-rose-500/20 text-rose-300">${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}</div>
         </div>
+        <div class="card p-3 flex flex-wrap gap-1.5">
+          ${e.questions.map((_, i) => `
+            <button id="qmap_${i}" onclick="document.getElementById('qcard_${i}').scrollIntoView({behavior:'smooth'})" class="w-8 h-8 rounded-lg text-xs font-bold border ${flagged[i] ? 'bg-amber-500/30 border-amber-400' : (answers[i] !== undefined && answers[i] !== '' ? 'bg-teal-500/30 border-teal-400' : 'border-slate-600')}">${i+1}</button>
+          `).join('')}
+        </div>
         ${e.questions.map((q, qi) => `
-          <div class="card p-4 space-y-2">
-            <div class="font-bold text-sm">${qi + 1}. ${esc(q.q)}</div>
-            ${q.o.map((opt, oi) => `
+          <div id="qcard_${qi}" class="card p-4 space-y-2">
+            <div class="flex flex-wrap justify-between items-center gap-2">
+              <div class="font-bold text-sm">${qi + 1}. ${esc(q.q)} <span class="text-[11px] font-normal" style="color: var(--muted);">(${q.difficulty || 'عام'} • ${q.points || 1} د)</span></div>
+              <div class="flex gap-1.5">
+                <button class="btn-ghost text-[11px] py-1 px-2" onclick="toggleFlagQ(${qi})">${flagged[qi] ? '🚩 مراجعة' : 'راجع بعدين'}</button>
+                <button class="btn-ghost text-[11px] py-1 px-2 text-rose-300" onclick="reportQuestion('${esc(q.q)}')">بلّغ</button>
+              </div>
+            </div>
+            ${q.img ? `<img src="${esc(q.img)}" class="max-h-48 rounded-xl border" style="border-color: var(--border);" onerror="this.style.display='none'" />` : ''}
+            ${q.type === 'fill' ? `
+              <input class="inp text-sm" placeholder="اكتب الإجابة..." value="${esc(answers[qi] || '')}" oninput="setExamAns(${qi}, this.value)" />
+            ` : q.type === 'essay' ? `
+              <textarea rows="3" class="inp text-sm" placeholder="اكتب إجابتك المقالية..." oninput="setExamAns(${qi}, this.value)">${esc(answers[qi] || '')}</textarea>
+            ` : (q.o || []).map((opt, oi) => `
               <label class="flex items-center gap-2 p-2 rounded-xl border cursor-pointer" style="border-color: var(--border);">
-                <input type="radio" name="q${qi}" ${answers[qi]===oi?'checked':''} onchange="activeExam.answers[${qi}]=${oi}" />
+                <input type="radio" name="q${qi}" ${answers[qi]===oi?'checked':''} onchange="setExamAns(${qi}, ${oi})" />
                 <span class="text-sm">${esc(opt)}</span>
               </label>
             `).join('')}
@@ -733,30 +860,122 @@
       document.removeEventListener('visibilitychange', onExamHide);
       $('#watermark').classList.add('hidden');
       const { e, answers } = activeExam;
-      let right = 0;
+      localStorage.removeItem(`sc_autosave_${e.id}`);
+      let earnedPts = 0, totalPts = 0;
       const newMistakes = [...(U.mistakes || [])];
+      const reviewRows = [];
       e.questions.forEach((q, i) => {
-        if (answers[i] === q.a) right++;
-        else newMistakes.push({ q: q.q, rightAns: q.o[q.a], subject: e.subject });
+        const w = q.points || 1;
+        totalPts += w;
+        let ok = false;
+        if (q.type === 'fill') ok = String(answers[i] || '').trim().toLowerCase() === String(q.answerText || '').trim().toLowerCase();
+        else if (q.type === 'essay') ok = String(answers[i] || '').trim().length > 5;
+        else ok = answers[i] === q.a;
+        if (ok) earnedPts += w;
+        else newMistakes.push({ q: q.q, rightAns: q.type === 'fill' ? q.answerText : (q.o ? q.o[q.a] : 'مقالي'), subject: e.subject });
+        reviewRows.push({ q: q.q, ok, explain: q.explain || '' });
       });
-      const score = Math.round((right / Math.max(1, e.questions.length)) * 100);
-      const bonus = (score >= 80 && score <= 100) ? 5 : 0;
-      U.points = (U.points || 0) + bonus;
-      U.mistakes = newMistakes;
-      U.results = [...(U.results || []), { examTitle: e.title, score, bonus, date: new Date().toLocaleDateString('ar-EG') }];
+      const score = Math.round((earnedPts / Math.max(1, totalPts)) * 100);
+      const bonus = (!e.practiceMode && score >= 80) ? 5 : 0;
+      if (!e.practiceMode) {
+        U.points = (U.points || 0) + bonus;
+        U.results = [...(U.results || []), { examId: e.id, examTitle: e.title, score, bonus, leaves: examTabLeaves, date: new Date().toLocaleDateString('ar-EG') }];
+      }
+      U.mistakes = newMistakes.slice(-40);
       saveUser(U);
       activeExam = null;
-      toast(auto ? `انتهى الوقت! درجتك ${score}%` : `تم التسليم! درجتك ${score}% ${bonus ? '🎉 (+5 نقاط)' : ''}`);
-      openTab('profile');
+      const cheer = score >= 90 ? 'أسطوري! 👏' : score >= 80 ? 'ممتاز جداً! 🎉' : score >= 50 ? 'كويس، تقدر تجيب أعلى!' : 'لا تيأس، راجع أخطائك وحاول تاني 💪';
+      $('#view').innerHTML = `
+        <div class="card p-5 text-center space-y-2">
+          <h2 class="text-xl font-extrabold">${auto ? 'انتهى الوقت!' : 'نتيجة الامتحان'}</h2>
+          <div class="text-4xl font-extrabold" style="color: var(--primary);">${score}%</div>
+          <p class="text-sm font-bold">${cheer} ${bonus ? `(+${bonus} نقاط)` : ''}</p>
+          <p class="text-xs" style="color: var(--muted);">مرات الخروج أثناء الامتحان: ${examTabLeaves}</p>
+          <button class="btn text-xs" onclick="openTab('exams')">العودة للامتحانات</button>
+        </div>
+        <div class="space-y-2">
+          ${reviewRows.map((r, i) => `
+            <div class="card p-3 text-xs space-y-1 border-r-4 ${r.ok ? 'border-emerald-400' : 'border-rose-400'}">
+              <div class="font-bold">${i+1}. ${esc(r.q)} — ${r.ok ? '✅ صح' : '❌ خطأ'}</div>
+              ${r.explain ? `<div style="color: var(--muted);">شرح: ${esc(r.explain)}</div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
     };
 
+    // ==================== SLIDES & STUDY TOOLS ====================
+    function renderSlides(v) {
+      const slides = LSg('sc_slides', []);
+      const s = slides[slideIdx % Math.max(1, slides.length)];
+      v.innerHTML = `
+        <div class="card p-5 space-y-3">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <h2 class="text-lg font-extrabold">شرايح المذاكرة وبطاقات الحفظ</h2>
+            <div class="flex gap-1.5">
+              <button class="btn-ghost text-xs py-1 px-2" onclick="slideFontSize=Math.min(30,slideFontSize+2);renderSlides($('#view'))">A+</button>
+              <button class="btn-ghost text-xs py-1 px-2" onclick="slideFontSize=Math.max(12,slideFontSize-2);renderSlides($('#view'))">A-</button>
+              <button class="btn-ghost text-xs py-1 px-2" onclick="speakSlide()">🔊 قراءة</button>
+              <button class="btn-ghost text-xs py-1 px-2" onclick="toggleSlideAuto()">⏱️ تقليب تلقائي</button>
+            </div>
+          </div>
+          ${s ? `
+            <div class="p-6 rounded-2xl border text-center space-y-2" style="border-color: var(--primary); background: var(--surface-2);">
+              <div class="text-xs font-bold" style="color: var(--primary);">${esc(s.subject)} — ${slideIdx+1}/${slides.length}</div>
+              <h3 class="font-extrabold text-lg">${esc(s.title)}</h3>
+              <p style="font-size:${slideFontSize}px; line-height:1.9;">${esc(s.text)}</p>
+            </div>
+            <div class="flex justify-between">
+              <button class="btn-ghost text-xs" onclick="slideIdx=(slideIdx-1+${slides.length})%${slides.length};renderSlides($('#view'))">السابق</button>
+              <button class="btn text-xs" onclick="slideIdx=(slideIdx+1)%${slides.length};renderSlides($('#view'))">التالي</button>
+            </div>
+          ` : '<p class="text-xs">لا توجد شرايح.</p>'}
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="card p-4 space-y-2">
+            <h3 class="font-bold text-sm">بنك القوانين والمعادلات</h3>
+            <div class="text-xs space-y-1" style="color: var(--muted);">
+              <div>• الفيزياء: <b>V = I × R</b> | <b>F = m × a</b></div>
+              <div>• الرياضيات: <b>sin²θ + cos²θ = 1</b></div>
+              <div>• الكيمياء: <b>n = m / M</b></div>
+            </div>
+          </div>
+          <div class="card p-4 space-y-2">
+            <h3 class="font-bold text-sm">قاموس كلمات إنجليزي سريع</h3>
+            <div class="text-xs space-y-1" style="color: var(--muted);">
+              <div>• <b>Achieve</b>: يحقق / ينجز</div>
+              <div>• <b>Consistent</b>: منتظم / مثابر</div>
+              <div>• <b>Evaluate</b>: يقيّم</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+    window.speakSlide = () => {
+      const s = LSg('sc_slides', [])[slideIdx];
+      if (s && 'speechSynthesis' in window) {
+        const u = new SpeechSynthesisUtterance(`${s.title}. ${s.text}`);
+        u.lang = 'ar-EG';
+        speechSynthesis.speak(u);
+      } else toast('المتصفح لا يدعم القراءة الصوتية');
+    };
+    window.toggleSlideAuto = () => {
+      if (slideTimer) { clearInterval(slideTimer); slideTimer = null; toast('تم إيقاف التقليب التلقائي'); return; }
+      slideTimer = setInterval(() => {
+        const slides = LSg('sc_slides', []);
+        if (!slides.length) return;
+        slideIdx = (slideIdx + 1) % slides.length;
+        if (currentTab === 'slides') renderSlides($('#view'));
+      }, 6000);
+      toast('تم تشغيل التقليب التلقائي كل 6 ثوانٍ');
+    };
+
+    // ==================== STUDY WITH ME ====================
     function renderStudy(v) {
-      const allUsers = LSg('sc_users', []);
-      const peers = allUsers.filter(u => u.email !== U.email && u.gender === U.gender && u.online);
+      const peers = LSg('sc_users', []).filter(u => u.email !== U.email && u.gender === U.gender && u.online);
       if (!selectedPeerEmail && peers.length) selectedPeerEmail = peers[0].email;
       const activePeer = peers.find(p => p.email === selectedPeerEmail) || peers[0] || null;
-      const peerLog = activePeer ? (studyEmojis.filter(m => m.peer === activePeer.email)) : [];
-
+      const peerLog = activePeer ? studyEmojis.filter(m => m.peer === activePeer.email) : [];
       v.innerHTML = `
         <div class="card p-5 text-center space-y-3">
           <h2 class="text-lg font-extrabold">ذاكر معايا (Study With Me)</h2>
@@ -766,59 +985,29 @@
             <button class="btn text-xs" onclick="setStudyMin('focus')">مذاكرة</button>
             <button class="btn-ghost text-xs" onclick="setStudyMin('break')">بريك</button>
             <button class="btn text-xs" onclick="toggleStudyTimer()">تشغيل / إيقاف</button>
+            <button class="btn-ghost text-xs" onclick="toggleFocusSound()">🎧 صوت تركيز</button>
           </div>
-          <div class="space-y-2 pt-2">
-            <div class="text-xs font-bold" style="color: var(--muted);">
-              ${activePeer ? `التواصل بالإيموجي فقط مع: <span style="color: var(--primary);">${esc(activePeer.name)}</span>` : 'اختر شريك مذاكرة متصلاً من نفس النوع'}
-            </div>
-            <div class="flex justify-center gap-2 flex-wrap">
-              ${['🔥','💪','📚','☕','👏','🎯'].map(em => `<button class="btn-ghost text-lg" onclick="sendPeerEmoji('${em}')">${em}</button>`).join('')}
-            </div>
-            ${activePeer ? `
-              <div class="p-3 rounded-xl border text-xs space-y-1.5 text-right max-h-32 overflow-y-auto" style="border-color: var(--border); background: var(--surface-2);">
-                ${peerLog.length ? peerLog.map(m => `<div class="flex justify-between"><span><b>${esc(m.fromName)}</b> أرسل ${m.emoji}</span><span style="color: var(--muted);">${m.time}</span></div>`).join('') : '<div style="color: var(--muted);">ابدأ بإرسال إيموجي تشجيعي لشريكك.</div>'}
-              </div>
-            ` : ''}
+          <div class="flex justify-center gap-2 flex-wrap pt-2">
+            ${['🔥','💪','📚','☕','👏','🎯'].map(em => `<button class="btn-ghost text-lg" onclick="sendPeerEmoji('${em}')">${em}</button>`).join('')}
           </div>
+          ${activePeer ? `<div class="p-3 rounded-xl border text-xs space-y-1 text-right max-h-28 overflow-y-auto" style="border-color: var(--border); background: var(--surface-2);">${peerLog.length ? peerLog.map(m => `<div><b>${esc(m.fromName)}</b> أرسل ${m.emoji} (${m.time})</div>`).join('') : 'ابدأ بإرسال إيموجي لشريكك'}</div>` : ''}
         </div>
         <div class="card p-4 space-y-2">
-          <h3 class="font-bold text-sm">المتصلون الآن من نفس النوع (${esc(U.gender)}) — ${peers.length}</h3>
-          ${peers.length ? peers.map(p => {
-            const isSel = activePeer && p.email === activePeer.email;
-            return `
-              <div class="p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs" style="border-color: ${isSel ? 'var(--primary)' : 'var(--border)'};">
-                <div>
-                  <span class="font-bold">🟢 ${esc(p.name)}</span>
-                  <span class="mr-2" style="color: var(--muted);">${esc(p.grade)}</span>
-                </div>
-                <button class="${isSel ? 'btn' : 'btn-ghost'} py-1.5 px-3 text-xs" onclick="selectStudyPeer('${esc(p.email)}')">
-                  ${isSel ? 'محدد للمذاكرة' : 'ذاكر معه'}
-                </button>
-              </div>
-            `;
-          }).join('') : '<p class="text-xs" style="color: var(--muted);">لا يوجد متصلون آخرون من نفس النوع حالياً.</p>'}
+          <h3 class="font-bold text-sm">المتصلون من نفس النوع (${peers.length})</h3>
+          ${peers.map(p => `<div class="p-2.5 rounded-xl border flex justify-between items-center text-xs" style="border-color:${activePeer?.email===p.email?'var(--primary)':'var(--border)'}"><span>🟢 <b>${esc(p.name)}</b> (${esc(p.grade)})</span><button class="btn-ghost py-1 px-2" onclick="selectedPeerEmail='${esc(p.email)}';renderStudy($('#view'))">ذاكر معه</button></div>`).join('') || '<p class="text-xs">لا يوجد متصلون حالياً.</p>'}
         </div>
       `;
     }
-    window.selectStudyPeer = (email) => {
-      selectedPeerEmail = email;
-      renderStudy($('#view'));
-    };
     window.sendPeerEmoji = (emoji) => {
       const peers = LSg('sc_users', []).filter(u => u.email !== U.email && u.gender === U.gender && u.online);
       const activePeer = peers.find(p => p.email === selectedPeerEmail) || peers[0];
-      if (!activePeer) return toast('لا يوجد شريك متصل من نفس النوع الآن');
-      selectedPeerEmail = activePeer.email;
-      const time = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-      studyEmojis.unshift({ peer: activePeer.email, fromName: U.name, emoji, time });
+      if (!activePeer) return toast('لا يوجد شريك متصل حالياً');
+      studyEmojis.unshift({ peer: activePeer.email, fromName: U.name, emoji, time: new Date().toLocaleTimeString('ar-EG', { hour:'2-digit', minute:'2-digit' }) });
+      LSs('sc_study_emojis', studyEmojis.slice(0, 50));
       toast(`تم إرسال ${emoji} إلى ${activePeer.name}`);
       renderStudy($('#view'));
     };
-    window.setStudyMin = (m) => {
-      studyMode = m;
-      studySec = Math.max(1, Number($('#customMin').value || 25)) * 60;
-      renderStudy($('#view'));
-    };
+    window.setStudyMin = (m) => { studyMode = m; studySec = Math.max(1, Number($('#customMin').value || 25)) * 60; renderStudy($('#view')); };
     window.toggleStudyTimer = () => {
       if (studyTimer) { clearInterval(studyTimer); studyTimer = null; return; }
       studyTimer = setInterval(() => {
@@ -827,62 +1016,125 @@
         if (el) el.textContent = `${Math.floor(studySec/60)}:${String(studySec%60).padStart(2,'0')}`;
         if (studySec <= 0) {
           clearInterval(studyTimer); studyTimer = null;
-          toast(studyMode === 'focus' ? 'انتهى وقت المذاكرة! خد بريك.' : 'انتهى البريك! يلا نكمل.');
+          U.studyMinutes = (U.studyMinutes || 0) + Number($('#customMin')?.value || 25);
+          saveUser(U);
+          toast('أحسنت! تم تسجيل وقت المذاكرة في حسابك');
         }
       }, 1000);
     };
+    window.toggleFocusSound = () => {
+      try {
+        if (focusNoiseNode) { focusNoiseNode.stop(); focusNoiseNode = null; toast('تم إيقاف صوت التركيز'); return; }
+        focusAudioCtx = focusAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const buf = focusAudioCtx.createBuffer(1, focusAudioCtx.sampleRate * 2, focusAudioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.03;
+        focusNoiseNode = focusAudioCtx.createBufferSource();
+        focusNoiseNode.buffer = buf;
+        focusNoiseNode.loop = true;
+        focusNoiseNode.connect(focusAudioCtx.destination);
+        focusNoiseNode.start();
+        toast('🎧 تم تشغيل صوت التركيز الهادئ');
+      } catch { toast('تعذر تشغيل الصوت'); }
+    };
 
+    // ==================== FORUM & POLL ====================
     function renderForum(v) {
-      const posts = LSg('sc_forum', []);
+      const posts = [...LSg('sc_forum', [])].sort((a,b) => (b.pinned?1:0) - (a.pinned?1:0));
+      const poll = LSg('sc_poll', { question: '', options: [] });
       v.innerHTML = `
-        <div class="flex items-center justify-between">
-          <h2 class="text-lg font-extrabold">المنتدى الطلابي (بالأسماء فقط)</h2>
-          ${forumReplyTo ? `<button class="btn-ghost text-xs" onclick="setForumReply('')">إلغاء الرد على ${esc(forumReplyTo)}</button>` : ''}
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">استطلاع رأي الطلاب: ${esc(poll.question)}</h3>
+          <div class="flex flex-wrap gap-2">
+            ${poll.options.map((o, i) => `<button class="btn-ghost text-xs" onclick="votePoll(${i})">${esc(o.label)} (${o.votes})</button>`).join('')}
+          </div>
         </div>
         <div class="card p-4 flex gap-2">
-          <input id="postTxt" class="inp" placeholder="${forumReplyTo ? `اكتب ردك على ${forumReplyTo}...` : 'اكتب رسالتك لزملائك...'}" />
+          <input id="postTxt" class="inp" placeholder="${forumReplyTo ? `رد على ${forumReplyTo}...` : 'اكتب سؤالك أو مشاركتك...'}" />
           <button class="btn text-xs" onclick="addPost()">نشر</button>
         </div>
         <div class="space-y-2">
           ${posts.map(p => `
-            <div class="card p-3 flex items-start justify-between gap-2">
+            <div class="card p-3 flex items-start justify-between gap-2 ${p.pinned ? 'border-teal-400' : ''}">
               <div>
-                <div class="text-xs font-extrabold" style="color: var(--primary);">${esc(p.author)}</div>
+                <div class="text-xs font-extrabold" style="color: var(--primary);">${p.pinned ? '📌 ' : ''}${esc(p.author)}</div>
                 <div class="text-sm mt-1">${esc(p.text)}</div>
               </div>
-              <button class="btn-ghost text-xs shrink-0" onclick="setForumReply('${esc(p.author)}')">رد على ${esc(p.author)}</button>
+              <div class="flex gap-1 shrink-0">
+                <button class="btn-ghost text-[11px] py-1 px-2" onclick="forumReplyTo='${esc(p.author)}';renderForum($('#view'))">رد</button>
+                <button class="btn-ghost text-[11px] py-1 px-2 text-rose-300" onclick="reportPost(${p.id})">إبلاغ</button>
+              </div>
             </div>
           `).join('')}
         </div>
       `;
     }
-    window.setForumReply = (name) => {
-      forumReplyTo = name;
+    window.votePoll = (i) => {
+      const poll = LSg('sc_poll', null);
+      if (!poll) return;
+      poll.options[i].votes++;
+      LSs('sc_poll', poll);
+      toast('تم تسجيل صوتك');
       renderForum($('#view'));
-      $('#postTxt')?.focus();
     };
     window.addPost = () => {
-      const raw = ($('#postTxt').value || '').trim();
+      const raw = ($('#postTxt')?.value || '').trim();
       if (!raw) return;
-      const text = forumReplyTo ? `@${forumReplyTo}: ${raw}` : raw;
       const posts = LSg('sc_forum', []);
-      posts.unshift({ id: Date.now(), author: U.name, text });
+      posts.unshift({ id: Date.now(), author: U.name, text: forumReplyTo ? `@${forumReplyTo}: ${raw}` : raw, pinned: false, reports: 0 });
       LSs('sc_forum', posts);
       forumReplyTo = '';
       renderForum($('#view'));
+    };
+    window.reportPost = (id) => {
+      const posts = LSg('sc_forum', []).map(p => p.id === id ? { ...p, reports: (p.reports || 0) + 1 } : p);
+      LSs('sc_forum', posts);
+      toast('تم الإبلاغ عن المنشور لمراجعته');
+    };
+
+    // ==================== HONOR, PARENT, SUPPORT, GUIDE, PROFILE ====================
+    function renderHonor(v) {
+      const users = [...LSg('sc_users', [])].filter(u => u.grade === U.grade).sort((a,b) => (b.points||0) - (a.points||0));
+      v.innerHTML = `<h2 class="text-lg font-extrabold">لوحة الشرف (${esc(U.grade)})</h2>` +
+        users.map((u,i) => `<div class="card p-3 flex justify-between items-center"><span class="font-bold">${i===0?'👑 ':''}${i+1}. ${esc(u.name)}</span><span class="px-3 py-1 rounded-xl text-xs font-bold bg-teal-500/20 text-teal-300">${u.points||0} نقطة</span></div>`).join('');
+    }
+
+    function renderParent(v) {
+      v.innerHTML = `
+        <div class="card p-5 space-y-3">
+          <h2 class="text-lg font-extrabold">بوابة ولي الأمر</h2>
+          <p class="text-xs" style="color: var(--muted);">كود المتابعة الخاص بـ ${esc(U.name)}: <b class="text-teal-300 font-mono">${esc(U.parentCode || '000000')}</b></p>
+          <div class="flex gap-2">
+            <input id="pCodeInp" class="inp text-xs" placeholder="أدخل كود الطالب لعرض التقرير..." />
+            <button class="btn text-xs shrink-0" onclick="lookupParentReport()">عرض التقرير</button>
+          </div>
+          <div id="pReportBox" class="space-y-2"></div>
+        </div>
+      `;
+    }
+    window.lookupParentReport = () => {
+      const code = ($('#pCodeInp')?.value || '').trim();
+      const s = LSg('sc_users', []).find(u => u.parentCode === code);
+      if (!s) return toast('كود غير صحيح');
+      const avg = (s.results || []).length ? Math.round(s.results.reduce((a,b)=>a+b.score,0)/s.results.length) : 0;
+      const waText = encodeURIComponent(`تقرير الطالب ${s.name} - الصف: ${s.grade} - النقاط: ${s.points} - متوسط الامتحانات: ${avg}%`);
+      $('#pReportBox').innerHTML = `
+        <div class="p-4 rounded-xl border space-y-2 text-xs" style="border-color: var(--border); background: var(--surface-2);">
+          <div class="font-extrabold text-sm">${esc(s.name)} (${esc(s.grade)})</div>
+          <div>النقاط: <b>${s.points || 0}</b> • متوسط الامتحانات: <b>${avg}%</b> • ساعات المذاكرة: <b>${((s.studyMinutes||0)/60).toFixed(1)}</b></div>
+          ${avg < 60 && (s.results||[]).length ? `<div class="text-rose-300 font-bold">⚠️ تنبيه: مستوى الدرجات يحتاج متابعة</div>` : ''}
+          ${s.teacherNote ? `<div><b>ملاحظة المدرس:</b> ${esc(s.teacherNote)}</div>` : ''}
+          <a target="_blank" href="https://wa.me/${(s.parentPhone||'').replace(/[^\d]/g,'')}?text=${waText}" class="btn inline-block text-xs mt-1">إرسال التقرير عبر واتساب</a>
+        </div>
+      `;
     };
 
     function renderSupport(v) {
       const msgs = LSg('sc_support', []).filter(m => m.email === U.email);
       v.innerHTML = `
         <h2 class="text-lg font-extrabold">الدعم الفني</h2>
-        <div class="card p-4 space-y-2 max-h-80 overflow-y-auto">
-          ${msgs.length ? msgs.map(m => `<div class="p-2.5 rounded-xl border text-xs" style="border-color: var(--border);"><b>${m.from==='admin'?'الإدارة':'أنت'}:</b> ${esc(m.text)}</div>`).join('') : '<p class="text-xs" style="color: var(--muted);">ابدأ محادثة مع الدعم الفني.</p>'}
-        </div>
-        <div class="flex gap-2">
-          <input id="supTxt" class="inp" placeholder="اكتب رسالتك للدعم..." />
-          <button class="btn text-xs" onclick="sendSupport()">إرسال</button>
-        </div>
+        <div class="card p-4 space-y-2 max-h-80 overflow-y-auto">${msgs.length ? msgs.map(m => `<div class="p-2 rounded-xl border text-xs" style="border-color: var(--border);"><b>${m.from==='admin'?'الإدارة':'أنت'}:</b> ${esc(m.text)}</div>`).join('') : '<p class="text-xs">ابدأ محادثة مع الدعم الفني.</p>'}</div>
+        <div class="flex gap-2"><input id="supTxt" class="inp" placeholder="اكتب رسالتك..." /><button class="btn text-xs" onclick="sendSupport()">إرسال</button></div>
       `;
     }
     window.sendSupport = () => {
@@ -894,143 +1146,185 @@
       renderSupport($('#view'));
     };
 
-    function renderNotifs(v) {
-      const ns = LSg('sc_notifs', []);
-      v.innerHTML = `<h2 class="text-lg font-extrabold">الإشعارات</h2>` + ns.map(n => `<div class="card p-3 text-sm">${esc(n.text)}</div>`).join('');
-    }
-
-    function renderHonor(v) {
-      const users = [...LSg('sc_users', [])].sort((a,b) => (b.points||0) - (a.points||0));
-      v.innerHTML = `<h2 class="text-lg font-extrabold">لوحة الشرف</h2>` + users.map((u,i) => `
-        <div class="card p-3 flex justify-between items-center">
-          <span class="font-bold">${i+1}. ${esc(u.name)} <small style="color: var(--muted);">(${esc(u.grade)})</small></span>
-          <span class="px-3 py-1 rounded-xl text-xs font-bold bg-teal-500/20 text-teal-300">${u.points||0} نقطة</span>
-        </div>
-      `).join('');
-    }
-
-    function renderProfile(v) {
+    function renderGuide(v) {
       v.innerHTML = `
-        <div class="card p-5 space-y-1">
-          <h2 class="text-lg font-extrabold">${esc(U.name)}</h2>
-          <p class="text-xs" style="color: var(--muted);">${esc(U.email)} • ${esc(U.phone || '')} • ${esc(U.gender)}</p>
-          <p class="text-xs font-bold" style="color: var(--primary);">النقاط: ${U.points || 0}</p>
-        </div>
-        <div class="card p-4 space-y-2">
-          <h3 class="font-bold text-sm">الامتحانات والدرجات</h3>
-          ${(U.results||[]).length ? U.results.map(r => `<div class="flex justify-between text-xs border-b py-1.5" style="border-color: var(--border);"><span>${esc(r.examTitle)} (${r.date})</span><b>${r.score}%</b></div>`).join('') : '<p class="text-xs" style="color: var(--muted);">لم تؤدِّ امتحانات بعد.</p>'}
-        </div>
-        <div class="card p-4 space-y-2">
-          <h3 class="font-bold text-sm">بنك الأخطاء</h3>
-          ${(U.mistakes||[]).length ? U.mistakes.slice(-10).map(m => `<div class="text-xs border-b py-1.5" style="border-color: var(--border);"><div>${esc(m.q)}</div><div class="text-teal-400">الإجابة: ${esc(m.rightAns)}</div></div>`).join('') : '<p class="text-xs" style="color: var(--muted);">لا توجد أخطاء مسجلة.</p>'}
+        <div class="card p-5 space-y-2 text-xs leading-relaxed">
+          <h2 class="text-lg font-extrabold" style="color: var(--primary);">دليل استخدام سمارت كلاس للطالب الجديد</h2>
+          <p>1. من <b>الرئيسية</b> ستجد مواد صفك و3 أهداف لليوم.</p>
+          <p>2. من <b>الامتحانات</b> يمكنك حل اختبارات متعددة الأنواع (اختر، صح وغلط، أكمل، مقالي) مع حفظ تلقائي وخريطة أسئلة.</p>
+          <p>3. من <b>الشرايح</b> استعرض ملخصات المذاكرة، القوانين، والقاموس مع القراءة الصوتية والتقليب التلقائي.</p>
+          <p>4. من <b>ولي الأمر</b> استخدم كود المتابعة لمشاركة التقرير الأسبوعي عبر واتساب.</p>
         </div>
       `;
     }
 
-    window.handleSearch = async (val) => {
+    function renderNotifs(v) {
+      v.innerHTML = `<h2 class="text-lg font-extrabold">الإشعارات</h2>` + LSg('sc_notifs', []).map(n => `<div class="card p-3 text-sm">${esc(n.text)}</div>`).join('');
+    }
+
+    function renderProfile(v) {
+      const lvl = getLevelInfo(U.points || 0);
+      v.innerHTML = `
+        <div class="card p-5 flex flex-wrap justify-between items-center gap-3">
+          <div>
+            <h2 class="text-lg font-extrabold">${esc(U.name)} ${lvl.badge}</h2>
+            <p class="text-xs" style="color: var(--muted);">${esc(U.email)} • ${esc(U.phone || '')} • ${esc(U.grade)}</p>
+            <p class="text-xs font-bold" style="color: var(--primary);">النقاط: ${U.points || 0} • المستوى: ${lvl.name}</p>
+          </div>
+          <button class="btn-ghost text-xs" onclick="window.print()">🖨️ طباعة شهادة تقدير</button>
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">الدرجات والامتحانات</h3>
+          ${(U.results||[]).length ? U.results.map(r => `<div class="flex justify-between text-xs border-b py-1.5" style="border-color: var(--border);"><span>${esc(r.examTitle)} (${r.date})</span><b>${r.score}%</b></div>`).join('') : '<p class="text-xs">لم تؤدِّ امتحانات بعد.</p>'}
+        </div>
+        <div class="card p-4 space-y-2">
+          <h3 class="font-bold text-sm">بنك الأخطاء</h3>
+          ${(U.mistakes||[]).length ? U.mistakes.slice(-10).map(m => `<div class="text-xs border-b py-1.5" style="border-color: var(--border);"><div>${esc(m.q)}</div><div class="text-teal-400">الإجابة: ${esc(m.rightAns)}</div></div>`).join('') : '<p class="text-xs">لا توجد أخطاء مسجلة.</p>'}
+        </div>
+      `;
+    }
+
+    window.handleSearch = (val) => {
       const t = (val || '').trim();
       if (!U || t.length < 2) return openTab('home');
       const files = LSg('sc_files', []).filter(f => f.grade === U.grade && mySubjects().includes(f.subject) && (f.title+f.subject).includes(t));
       $('#view').innerHTML = `<h2 class="text-lg font-extrabold">نتائج البحث</h2>` + (files.map(f => `<div class="card p-3 text-sm">${esc(f.title)} — <small style="color: var(--muted);">${esc(f.subject)}</small></div>`).join('') || '<div class="card p-3 text-xs">لا نتائج.</div>');
     };
 
+    // ==================== ADMIN PANEL ====================
     function renderAdmin(v) {
       const users = LSg('sc_users', []);
       const msgs = LSg('sc_support', []);
+      const reps = LSg('sc_reports', []);
+      const exams = LSg('sc_exams', []);
       v.innerHTML = `
-        <div class="flex justify-between items-center">
-          <textarea id="eBulk" rows="5" class="inp text-xs" placeholder="أدخل عدة أسئلة (كل سطر بصيغة: السؤال | اختيار1 | اختيار2 | اختيار3)\nمثال:\nعاصمة مصر؟ | القاهرة | الإسكندرية | الجيزة\nأكبر كوكب؟ | المشتري | زحل | الأرض"></textarea>
-          <button class="btn text-xs" onclick="addExam()">نشر الامتحان بالأسئلة</button>
+        <div class="card p-4 flex flex-wrap justify-between items-center gap-2">
+          <h2 class="text-lg font-extrabold">لوحة الإدارة الشاملة</h2>
+          <div class="flex gap-2">
+            <button class="btn-ghost text-xs" onclick="exportGradesCsv()">📥 تصدير الدرجات CSV</button>
+            <button class="btn-ghost text-xs" onclick="downloadBackupJson()">💾 نسخة احتياطية</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+          <div class="card p-3"><div class="text-xs" style="color: var(--muted);">الطلاب</div><div class="text-xl font-extrabold">${users.length}</div></div>
+          <div class="card p-3"><div class="text-xs" style="color: var(--muted);">الامتحانات</div><div class="text-xl font-extrabold">${exams.length}</div></div>
+          <div class="card p-3"><div class="text-xs" style="color: var(--muted);">رسائل الدعم</div><div class="text-xl font-extrabold">${msgs.length}</div></div>
+          <div class="card p-3"><div class="text-xs" style="color: var(--muted);">بلاغات الأسئلة</div><div class="text-xl font-extrabold text-rose-400">${reps.length}</div></div>
         </div>
         <div class="card p-4 space-y-2">
           <h3 class="font-bold text-sm">إرسال إشعار للطلاب</h3>
-          <div class="flex gap-2">
-            <input id="nTxt" class="inp" placeholder="نص الإشعار..." />
-            <button class="btn text-xs" onclick="sendNotif()">إرسال</button>
-          </div>
+          <div class="flex gap-2"><input id="nTxt" class="inp text-xs" placeholder="نص الإشعار..." /><button class="btn text-xs" onclick="sendNotif()">إرسال</button></div>
         </div>
-        <div class="card p-4 space-y-2">
-          <h3 class="font-bold text-sm">إضافة ملف</h3>
+        <div class="card p-4 space-y-3">
+          <h3 class="font-bold text-sm">إضافة امتحان متطور (اختر / صح وغلط / أكمل / مقالي)</h3>
           <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <input id="fTitle" class="inp" placeholder="عنوان الملف" />
-            <select id="fGrade" class="inp">${GRADES.map(g=>`<option>${g}</option>`).join('')}</select>
-            <input id="fSub" class="inp" placeholder="المادة (مثال: عربي)" />
-            <input id="fCost" type="number" class="inp" placeholder="نقاط الفتح (0 أو 5)" value="0" />
+            <input id="eTitle" class="inp text-xs" placeholder="اسم الامتحان" />
+            <select id="eGrade" class="inp text-xs">${GRADES.map(g=>`<option value="${g}">${g}</option>`).join('')}</select>
+            <input id="eSub" class="inp text-xs" placeholder="المادة" />
+            <input id="eMin" type="number" class="inp text-xs" value="15" />
           </div>
-          <button class="btn text-xs" onclick="addFile()">حفظ الملف</button>
-        </div>
-        <div class="card p-4 space-y-2">
-          <h3 class="font-bold text-sm">إضافة امتحان سريع</h3>
-          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <input id="eTitle" class="inp" placeholder="اسم الامتحان" />
-            <select id="eGrade" class="inp">${GRADES.map(g=>`<option>${g}</option>`).join('')}</select>
-            <input id="eSub" class="inp" placeholder="المادة" />
-            <input id="eMin" type="number" class="inp" placeholder="المدة بالدقائق" value="5" />
+          <div class="flex flex-wrap gap-3 text-xs">
+            <label><input id="eSingle" type="checkbox" /> محاولة واحدة</label>
+            <label><input id="ePractice" type="checkbox" /> تدريبي بدون درجات</label>
+            <label><input id="eShuffle" type="checkbox" checked /> خلط الأسئلة</label>
           </div>
-          <input id="eQ" class="inp" placeholder="السؤال" />
-          <div class="grid grid-cols-3 gap-2">
-            <input id="eO0" class="inp" placeholder="اختيار 1 (الصح)" />
-            <input id="eO1" class="inp" placeholder="اختيار 2" />
-            <input id="eO2" class="inp" placeholder="اختيار 3" />
+          <textarea id="eBulk" rows="4" class="inp text-xs" placeholder="كل سطر سؤال:&#10;MCQ | السؤال | صح | غلط 1 | غلط 2&#10;TF | العبارة | صح&#10;FILL | أكمل ... | الإجابة&#10;ESSAY | اكتب سؤال مقالي"></textarea>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn-ghost text-xs" onclick="generateQuick15Exam()">توليد 15 سؤال سريع</button>
+            <button class="btn text-xs" onclick="addExam()">نشر الامتحان</button>
           </div>
-          <button class="btn text-xs" onclick="addExam()">نشر الامتحان</button>
         </div>
         <div class="card p-4 space-y-2">
           <h3 class="font-bold text-sm">الطلاب المسجلون (${users.length})</h3>
-          ${users.map(u => `<div class="text-xs border-b py-1.5 flex justify-between" style="border-color: var(--border);"><span>${u.online?'🟢':'⚪'} ${esc(u.name)} (${esc(u.phone||'')}) — ${esc(u.grade)}</span><span>نقاط: ${u.points||0} • امتحانات: ${(u.results||[]).length}</span></div>`).join('')}
+          <div class="space-y-1.5 max-h-56 overflow-y-auto text-xs">
+            ${users.map(u => `
+              <div class="flex flex-wrap justify-between items-center gap-2 p-2 border-b" style="border-color: var(--border);">
+                <span>${u.banned ? '🚫' : (u.online?'🟢':'⚪')} <b>${esc(u.name)}</b> • ${esc(u.grade)} • كود ولي الأمر: ${esc(u.parentCode||'-')}</span>
+                <div class="flex gap-1.5">
+                  <button class="btn-ghost py-1 px-2 text-[11px]" onclick="toggleBanUser('${esc(u.email)}')">${u.banned?'فك الحظر':'حظر'}</button>
+                  <button class="btn-ghost py-1 px-2 text-[11px]" onclick="addTeacherNote('${esc(u.email)}')">ملاحظة</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
         </div>
         <div class="card p-4 space-y-2">
-          <h3 class="font-bold text-sm">رسائل الدعم الفني</h3>
-          ${msgs.map(m => `
-            <div class="text-xs border-b py-2 space-y-1" style="border-color: var(--border);">
-              <div><b>${esc(m.name)} (${esc(m.email)}):</b> ${esc(m.text)}</div>
-              ${m.from==='student'?`<div class="flex gap-2"><input id="rep_${m.id}" class="inp py-1" placeholder="رد الإدارة..." /><button class="btn py-1" onclick="replySupport('${m.email}', ${m.id})">رد</button></div>`:''}
-            </div>
-          `).join('')}
+          <h3 class="font-bold text-sm">بلاغات الأسئلة (${reps.length})</h3>
+          ${reps.map(r => `<div class="text-xs border-b py-1" style="border-color: var(--border);"><b>${esc(r.from)}:</b> ${esc(r.q)}</div>`).join('') || '<p class="text-xs">لا توجد بلاغات.</p>'}
         </div>
       `;
     }
     window.sendNotif = () => {
-      const text = ($('#nTxt').value || '').trim();
+      const text = ($('#nTxt')?.value || '').trim();
       if (!text) return;
       const ns = LSg('sc_notifs', []);
       ns.unshift({ id: Date.now(), text });
       LSs('sc_notifs', ns);
-      $('#notifDot').classList.remove('hidden');
+      $('#nTxt').value = '';
       toast('تم إرسال الإشعار');
     };
-    window.addFile = () => {
-      const title = ($('#fTitle').value || '').trim();
-      const subject = ($('#fSub').value || '').trim();
-      if (!title || !subject) return;
-      const fs = LSg('sc_files', []);
-      fs.unshift({ id: Date.now(), title, grade: $('#fGrade').value, subject, cost: Number($('#fCost').value || 0), note: 'ملف مراجعة من الإدارة' });
-      LSs('sc_files', fs);
-      toast('تمت إضافة الملف');
+    window.toggleBanUser = (email) => {
+      const users = LSg('sc_users', []).map(u => u.email === email ? { ...u, banned: !u.banned } : u);
+      LSs('sc_users', users);
+      renderAdmin($('#view'));
+    };
+    window.addTeacherNote = (email) => {
+      const note = prompt('اكتب ملاحظة للطالب:');
+      if (note === null) return;
+      const users = LSg('sc_users', []).map(u => u.email === email ? { ...u, teacherNote: note } : u);
+      LSs('sc_users', users);
+      toast('تم حفظ الملاحظة');
+    };
+    window.exportGradesCsv = () => {
+      const rows = [['الاسم','الصف','النقاط','متوسط الدرجات']];
+      LSg('sc_users', []).forEach(u => {
+        const avg = (u.results||[]).length ? Math.round(u.results.reduce((a,b)=>a+b.score,0)/u.results.length) : 0;
+        rows.push([u.name, u.grade, u.points||0, avg]);
+      });
+      const csv = rows.map(r => r.join(',')).join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\uFEFF'+csv], { type: 'text/csv;charset=utf-8;' }));
+      a.download = 'smartclass_grades.csv';
+      a.click();
+    };
+    window.downloadBackupJson = () => {
+      const data = JSON.stringify({ users: LSg('sc_users', []), exams: LSg('sc_exams', []), files: LSg('sc_files', []), forum: LSg('sc_forum', []) });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+      a.download = 'smartclass_backup.json';
+      a.click();
+    };
+    window.generateQuick15Exam = () => {
+      const title = ($('#eTitle')?.value || '').trim() || 'امتحان سريع (15 سؤال)';
+      const subject = ($('#eSub')?.value || '').trim() || 'عربي';
+      const mcqs = Array.from({ length: 7 }, (_, i) => ({ type: 'mcq', difficulty: 'متوسط', points: 1, q: `سؤال اختيار (${i+1}) في ${subject}`, o: ['الإجابة الصحيحة (أ)', 'اختيار ب', 'اختيار ج', 'اختيار د'], a: 0, explain: 'إجابة نموذجية' }));
+      const fills = Array.from({ length: 8 }, (_, i) => ({ type: 'fill', difficulty: 'سهل', points: 1, q: `أكمل العبارة (${i+1}) في ${subject}: .......`, answerText: 'صح', explain: 'إجابة نموذجية' }));
+      const es = LSg('sc_exams', []);
+      es.unshift({ id: Date.now(), title, grade: $('#eGrade').value, subject, minutes: Number($('#eMin').value||15), singleAttempt: $('#eSingle')?.checked, practiceMode: $('#ePractice')?.checked, shuffleQ: $('#eShuffle')?.checked, questions: [...mcqs, ...fills] });
+      LSs('sc_exams', es);
+      toast('تم إنشاء الامتحان السريع (7 اختر + 8 أكمل)');
+      renderAdmin($('#view'));
     };
     window.addExam = () => {
-      const title = ($('#eTitle').value || '').trim();
-      const subject = ($('#eSub').value || '').trim();
-      const bulkLines = ($('#eBulk')?.value || '').split('\n').map(l => l.trim()).filter(Boolean);
-      const questions = bulkLines.map(line => {
-        const parts = line.split('|').map(p => p.trim()).filter(Boolean);
-        if (parts.length < 3) return null;
-        return { q: parts[0], o: parts.slice(1), a: 0 };
+      const title = ($('#eTitle')?.value || '').trim();
+      const subject = ($('#eSub')?.value || '').trim();
+      const lines = ($('#eBulk')?.value || '').split('\n').map(l => l.trim()).filter(Boolean);
+      const questions = lines.map(line => {
+        const p = line.split('|').map(x => x.trim());
+        const kind = (p[0] || '').toUpperCase();
+        if (kind === 'TF') return { type: 'tf', points: 1, q: p[1], o: ['صح', 'خطأ'], a: p[2] === 'خطأ' ? 1 : 0 };
+        if (kind === 'FILL') return { type: 'fill', points: 1, q: p[1], answerText: p[2] || '' };
+        if (kind === 'ESSAY') return { type: 'essay', points: 2, q: p[1] };
+        const start = kind === 'MCQ' ? 1 : 0;
+        if (!p[start] || p.slice(start+1).length < 2) return null;
+        return { type: 'mcq', points: 1, q: p[start], o: p.slice(start+1), a: 0 };
       }).filter(Boolean);
-      if (!title || !subject || !questions.length) return toast('أدخل اسم الامتحان والمادة وسؤالاً واحداً على الأقل بالصيغة المطلوبة');
+      if (!title || !subject || !questions.length) return toast('أكمل البيانات وأضف سؤالاً واحداً على الأقل');
       const es = LSg('sc_exams', []);
-      es.unshift({ id: Date.now(), title, grade: $('#eGrade').value, subject, minutes: Number($('#eMin').value || 10), questions });
+      es.unshift({ id: Date.now(), title, grade: $('#eGrade').value, subject, minutes: Number($('#eMin').value||15), singleAttempt: $('#eSingle')?.checked, practiceMode: $('#ePractice')?.checked, shuffleQ: $('#eShuffle')?.checked, questions });
       LSs('sc_exams', es);
       toast(`تم نشر الامتحان (${questions.length} سؤال)`);
-    };
-    window.replySupport = (email, id) => {
-      const text = ($(`#rep_${id}`)?.value || '').trim();
-      if (!text) return;
-      const msgs = LSg('sc_support', []);
-      msgs.push({ id: Date.now(), email, name: 'الإدارة', from: 'admin', text });
-      LSs('sc_support', msgs);
       renderAdmin($('#view'));
-      toast('تم إرسال الرد');
     };
 
     seed();
