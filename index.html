@@ -1473,5 +1473,15 @@ LSs('sc_site_logo', 'logo.png');
 applySiteLogo();
 if (!U) renderAuth('login');
 </script>
+  <style>
+[data-theme="light"]{--bg:#fff7ed;--surface:#ffffff;--surface-2:#ecfeff;--border:#fed7aa;--text:#1f2937;--muted:#6b7280;--primary:#0d9488}
+[data-theme="dark"]{--bg:#1e1b4b;--surface:#312e81;--surface-2:#27246b;--border:#4f46e5;--text:#fefce8;--muted:#c7d2fe;--primary:#fbbf24}
+.btn{background:#fb7185;color:#fff}
+.nav button.active{background:#fb7185;color:#fff}
+[data-theme="light"] .text-teal-300{color:#0f766e}
+</style>
+<script>
+if (!localStorage.getItem('sc_theme')) document.documentElement.setAttribute('data-theme','light');
+</script>
 </body>
 </html>
