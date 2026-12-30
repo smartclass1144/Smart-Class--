@@ -3,6 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="سمارت كلاس" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#071324" />
+  <link rel="apple-touch-icon" id="appleTouchIcon" href="https://ui-avatars.com/api/?name=SC&background=0369A1&color=F0F9FF&bold=true&size=180" />
+  <link rel="icon" id="faviconLink" href="https://ui-avatars.com/api/?name=SC&background=0369A1&color=F0F9FF&bold=true&size=64" />
   <title>سمارت كلاس | Smart Class</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -11,22 +18,22 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <style>
     :root, [data-theme="dark"] {
-      --bg: #0f172a;
-      --surface: #1e293b;
-      --surface-2: #0b1220;
-      --border: #334155;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --primary: #2dd4bf;
+      --bg: #071324;
+      --surface: #0E2038;
+      --surface-2: #06101E;
+      --border: #1E3A5F;
+      --text: #F0F9FF;
+      --muted: #94A3B8;
+      --primary: #0369A1;
     }
     [data-theme="light"] {
-      --bg: #f4f7f7;
-      --surface: #ffffff;
-      --surface-2: #eef2f6;
-      --border: #cbd5e1;
-      --text: #0f172a;
-      --muted: #475569;
-      --primary: #0f766e;
+      --bg: #F3ECE4;
+      --surface: #FFFDF9;
+      --surface-2: #E6D8C8;
+      --border: #CBB7A2;
+      --text: #3B281E;
+      --muted: #6F5849;
+      --primary: #7C583F;
     }
     * { box-sizing: border-box; user-select: none; }
     body {
@@ -56,7 +63,7 @@
       border-radius: 12px;
       font-weight: 700;
       background: var(--primary);
-      color: #042f2e;
+      color: #F8FAFC;
       cursor: pointer;
     }
     .btn-ghost {
@@ -99,7 +106,7 @@
       font-size: 18px;
     }
     .nav button.active {
-      background: rgba(45, 212, 191, 0.16);
+      background: rgba(3, 105, 161, 0.18);
       color: var(--primary);
       font-weight: 800;
       transform: translateY(-2px);
@@ -150,14 +157,15 @@
   <header id="topbar" class="hidden sticky top-0 z-30 border-b backdrop-blur" style="background: var(--surface); border-color: var(--border);">
     <div class="max-w-6xl mx-auto px-3 sm:px-5 py-3 flex flex-wrap sm:flex-nowrap items-center gap-2">
       <div class="flex items-center gap-2 shrink-0">
-        <img id="siteLogoImg" src="https://ui-avatars.com/api/?name=SC&background=2dd4bf&color=042f2e&bold=true" alt="شعار المنصة" class="w-9 h-9 rounded-xl object-cover border" style="border-color: var(--border);" />
+        <img id="siteLogoImg" src="https://ui-avatars.com/api/?name=SC&background=0369A1&color=F0F9FF&bold=true" alt="شعار المنصة" class="w-9 h-9 rounded-xl object-cover border" style="border-color: var(--border);" />
         <div class="font-extrabold text-sm sm:text-base whitespace-nowrap" style="color: var(--primary);">سمارت كلاس</div>
       </div>
       <input id="searchInput" class="inp text-xs sm:text-sm py-2 order-3 sm:order-none w-full sm:w-auto flex-1" placeholder="ابحث في ملفات صفك أو المواد..." onkeydown="if(event.key==='Enter') handleSearch(this.value)" />
       <button class="btn-ghost relative" onclick="openTab('notif')" title="الإشعارات">
         <i class="fa-solid fa-bell"></i>
-        <span id="notifDot" class="hidden absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+        <span id="notifDot" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">0</span>
       </button>
+      <span id="netBadge" class="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300" title="حالة الاتصال">متصل</span>
       <button class="btn-ghost" onclick="toggleTheme()" title="الوضع الداكن/الفاتح">
         <i id="themeIcon" class="fa-solid fa-sun"></i>
       </button>
@@ -197,7 +205,15 @@
     'use strict';
     const $ = (s) => document.querySelector(s);
     const LSg = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
-    const LSs = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+    const LSs = (k, v) => {
+      try {
+        localStorage.setItem(k, JSON.stringify(v));
+        return true;
+      } catch (err) {
+        if (typeof toast === 'function') toast('⚠️ مساحة التخزين المحلية ممتلئة! احذف ملفات قديمة أو استخدم روابط خارجية.');
+        return false;
+      }
+    };
     const esc = (s) => String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
 
     // Global runtime state
@@ -206,6 +222,9 @@
     let activeExam = null;
     let examTimer = null;
     let examTabLeaves = 0;
+    let adminStudentQuery = '';
+    let adminStudentGrade = '';
+    let adminStudentBannedOnly = false;
     let studyTimer = null;
     let studyMode = 'focus';
     let studySec = 25 * 60;
@@ -309,12 +328,13 @@
 
     function renderAuth(mode = 'login') {
       const isSignup = mode === 'signup';
-      const logo = LSg('sc_site_logo', '') || 'https://ui-avatars.com/api/?name=SC&background=2dd4bf&color=042f2e&bold=true';
+      const logo = LSg('sc_site_logo', '') || 'https://ui-avatars.com/api/?name=SC&background=0369A1&color=F0F9FF&bold=true';
       $('#view').innerHTML = `
         <div class="max-w-md mx-auto card p-6 space-y-3 mt-4 sm:mt-6">
           <div class="flex flex-col items-center gap-2">
             <img src="${esc(logo)}" alt="صورة المنصة" class="w-16 h-16 rounded-2xl object-cover border" style="border-color: var(--border);" />
-            <h2 class="text-xl font-extrabold text-center" style="color: var(--primary);">سمارت كلاس</h2>
+            <h2 class="text-xl font-extrabold text-center" style="color: var(--primary);">مرحباً بك في سمارت كلاس</h2>
+            <p class="text-xs text-center leading-relaxed font-semibold" style="color: var(--text);">اللَّهُمَّ عَلِّمْنَا مَا يَنْفَعُنَا، وَانْفَعْنَا بِمَا عَلَّمْتَنَا، وَزِدْنَا بِكَ عِلْمًا، اللَّهُمَّ بَارِكْ لَنَا فِي وَقْتِنَا، اللَّهُمَّ آمِينَ</p>
           </div>
           <p class="text-xs text-center" style="color: var(--muted);">${isSignup ? 'إنشاء حساب طالب جديد' : 'تسجيل الدخول إلى المنصة'}</p>
           <input id="sEmail" class="inp" placeholder="البريد الإلكتروني" />
@@ -570,43 +590,44 @@
       });
       startApp();
     };
-
-    window.doGoogleLogin = async () => {
-      if (firebaseReady && firebaseAuth && window._scAuthMod) {
-        try {
-          const { signInWithPopup, signInWithRedirect } = window._scAuthMod;
-          const res = await signInWithPopup(firebaseAuth, firebaseProviderGoogle);
-          beginProfileCompletion(res.user, 'google');
-          return;
-        } catch (err) {
-          if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/cancelled-popup-request') {
-            try { await signInWithRedirect(firebaseAuth, firebaseProviderGoogle); return; } catch {}
-          }
-          toast('تم التحويل للوضع المحلي لتسجيل جوجل');
-        }
+    function updateNotifBadge() {
+      const dot = $('#notifDot');
+      if (!dot) return;
+      const unread = LSg('sc_notifs', []).filter(n => !n.read).length;
+      if (unread > 0) {
+        dot.textContent = unread > 9 ? '9+' : String(unread);
+        dot.classList.remove('hidden');
+      } else {
+        dot.classList.add('hidden');
       }
-      beginProfileCompletion({ email: 'student.google@gmail.com', displayName: 'طالب جوجل' }, 'google');
-    };
+    }
 
-    window.sendSmsCode = async () => {
-      const phone = ($('#smsPhone')?.value || '').trim();
-      const digits = phone.replace(/[^\d]/g, '');
-      if (digits.length < 8) return toast('أدخل رقم هاتف صحيح');
-      smsPhonePending = phone;
-      smsOtpCode = String(Math.floor(100000 + Math.random() * 900000));
-      $('#smsVerifyRow')?.classList.remove('hidden');
-      toast(`رمز التحقق: ${smsOtpCode}`);
-    };
-    window.verifySmsCode = () => {
-      const code = ($('#smsCodeInput')?.value || '').trim();
-      if (!smsOtpCode || code !== smsOtpCode) return toast('رمز التحقق غير صحيح');
-      smsOtpCode = '';
-      beginProfileCompletion({ phone: smsPhonePending, name: '' }, 'sms');
-    };
+    function updateOnlineBadge() {
+      const badge = $('#netBadge');
+      if (!badge) return;
+      if (navigator.onLine) {
+        badge.textContent = 'متصل';
+        badge.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300';
+      } else {
+        badge.textContent = 'بدون نت';
+        badge.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-300';
+      }
+    }
+
+    function applyBrandColor() {
+      const c = LSg('sc_brand_color', '');
+      if (c) document.documentElement.style.setProperty('--primary', c);
+      else document.documentElement.style.removeProperty('--primary');
+    }
+
+    window.addEventListener('online', () => { updateOnlineBadge(); toast('تم استعادة الاتصال بالإنترنت'); });
+    window.addEventListener('offline', () => { updateOnlineBadge(); toast('أنت الآن في وضع بدون إنترنت'); });
 
     function startApp() {
       $('#topbar').classList.remove('hidden');
       $('#nav').classList.remove('hidden');
+      updateNotifBadge();
+      updateOnlineBadge();
       openTab('home');
     }
 
@@ -1193,7 +1214,10 @@
     }
 
     function renderNotifs(v) {
-      v.innerHTML = `<h2 class="text-lg font-extrabold">الإشعارات</h2>` + LSg('sc_notifs', []).map(n => `<div class="card p-3 text-sm">${esc(n.text)}</div>`).join('');
+      const ns = LSg('sc_notifs', []).map(n => ({ ...n, read: true }));
+      LSs('sc_notifs', ns);
+      updateNotifBadge();
+      v.innerHTML = `<h2 class="text-lg font-extrabold">الإشعارات</h2>` + (ns.length ? ns.map(n => `<div class="card p-3 text-sm">${esc(n.text)}</div>`).join('') : '<div class="card p-3 text-xs" style="color: var(--muted);">لا توجد إشعارات حالياً.</div>');
     }
 
     function renderProfile(v) {
@@ -1251,12 +1275,31 @@
           <div class="flex gap-2"><input id="nTxt" class="inp text-xs" placeholder="نص الإشعار..." /><button class="btn text-xs" onclick="sendNotif()">إرسال</button></div>
         </div>
         <div class="card p-4 space-y-3">
-          <h3 class="font-bold text-sm">صورة / شعار المنصة (تظهر في الهيدر وشاشة الدخول)</h3>
-          <div class="flex flex-wrap items-center gap-3">
-            <img id="adminLogoPreview" src="${esc(LSg('sc_site_logo', '') || 'https://ui-avatars.com/api/?name=SC&background=2dd4bf&color=042f2e&bold=true')}" class="w-14 h-14 rounded-2xl object-cover border" style="border-color: var(--border);" />
-            <input type="file" accept="image/*" class="text-xs" onchange="uploadSiteLogo(this)" />
-            <input id="siteLogoUrl" class="inp text-xs max-w-xs" placeholder="أو ضع رابط صورة مباشر..." value="${esc(LSg('sc_site_logo', ''))}" />
-            <button class="btn text-xs" onclick="saveSiteLogoUrl()">حفظ الصورة</button>
+          <h3 class="font-bold text-sm">إضافة ملف / كتاب دراسي (PDF أو رابط)</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="fTitle" class="inp text-xs" placeholder="اسم الكتاب أو الملف" />
+            <select id="fGrade" class="inp text-xs">${GRADES.map(g=>`<option value="${g}">${g}</option>`).join('')}</select>
+            <input id="fSub" class="inp text-xs" placeholder="المادة (مثال: عربي)" />
+            <select id="fType" class="inp text-xs">
+              <option value="PDF">كتاب / ملف PDF</option>
+              <option value="link">رابط مباشر</option>
+              <option value="video">فيديو شرح</option>
+            </select>
+            <input id="fCost" type="number" min="0" value="0" class="inp text-xs" placeholder="نقاط الفتح (0 مجاني)" />
+            <input id="fNote" class="inp text-xs" placeholder="ملاحظة مختصرة (اختياري)" />
+          </div>
+          <input id="fUrl" type="url" class="inp text-xs" placeholder="رابط الكتاب أو الملف (اختياري عند الرفع من الجهاز)" />
+          <label class="block text-xs" style="color: var(--muted);">أو اختر ملف PDF من جهازك (حد أقصى 2MB):
+            <input id="fUpload" type="file" accept="application/pdf,image/*,video/*" class="inp text-xs mt-1" />
+          </label>
+          <button class="btn text-xs w-full" onclick="addFile()">حفظ ونشر الكتاب / الملف</button>
+          <div class="space-y-1.5 max-h-48 overflow-y-auto text-xs border-t pt-2" style="border-color: var(--border);">
+            ${files.length ? files.map(f => `
+              <div class="flex flex-wrap justify-between items-center gap-2 p-2 rounded-xl" style="background: var(--surface-2);">
+                <span><b>${esc(f.title)}</b> • ${esc(f.grade)} • ${esc(f.subject)} (${esc(f.type || 'PDF')})</span>
+                <button class="btn-ghost text-rose-300 py-1 px-2 text-[11px]" onclick="deleteFile(${Number(f.id)})">حذف</button>
+              </div>
+            `).join('') : '<p style="color: var(--muted);">لا توجد كتب أو ملفات مضافة بعد.</p>'}
           </div>
         </div>
         <div class="card p-4 space-y-3">
@@ -1272,7 +1315,16 @@
             <label><input id="ePractice" type="checkbox" /> تدريبي بدون درجات</label>
             <label><input id="eShuffle" type="checkbox" checked /> خلط الأسئلة</label>
           </div>
-          <textarea id="eBulk" rows="4" class="inp text-xs" placeholder="كل سطر سؤال:&#10;MCQ | السؤال | صح | غلط 1 | غلط 2&#10;TF | العبارة | صح&#10;FILL | أكمل ... | الإجابة&#10;ESSAY | اكتب سؤال مقالي"></textarea>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-bold mb-1" style="color: var(--primary);">الأسئلة (كل سطر سؤال)</label>
+              <textarea id="eBulk" rows="5" class="inp text-xs" placeholder="كل سطر سؤال:&#10;MCQ | السؤال | اختيار 1 | اختيار 2 | اختيار 3&#10;TF | العبارة | صح&#10;FILL | أكمل ... | الإجابة&#10;ESSAY | اكتب سؤال مقالي"></textarea>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold mb-1" style="color: var(--primary);">نموذج الإجابات (كل سطر إجابة السؤال المقابل)</label>
+              <textarea id="eAnswersKey" rows="5" class="inp text-xs" placeholder="اختياري — للتصحيح التلقائي حسب الإجابة:&#10;مثال للسطر 1: 2 أو ب أو نص الإجابة الصحيحة&#10;مثال للسطر 2: صح أو خطأ&#10;مثال للسطر 3: الكلمة الصحيحة"></textarea>
+            </div>
+          </div>
           <div class="flex flex-wrap gap-2">
             <button class="btn-ghost text-xs" onclick="generateQuick15Exam()">توليد 15 سؤال سريع</button>
             <button class="btn text-xs" onclick="addExam()">نشر الامتحان</button>
@@ -1280,8 +1332,22 @@
         </div>
         <div class="card p-4 space-y-2">
           <h3 class="font-bold text-sm">الطلاب المسجلون (${users.length})</h3>
+          <div class="flex flex-wrap gap-2">
+            <input id="admStuSearch" class="inp text-xs flex-1 min-w-[160px]" placeholder="ابحث باسم الطالب أو بريده..." value="${esc(adminStudentQuery)}" oninput="adminStudentQuery=this.value;renderAdmin($('#view'))" />
+            <select class="inp text-xs max-w-[180px]" onchange="adminStudentGrade=this.value;renderAdmin($('#view'))">
+              <option value="">كل الصفوف</option>
+              ${GRADES.map(g => `<option value="${g}" ${adminStudentGrade===g?'selected':''}>${g}</option>`).join('')}
+            </select>
+            <label class="flex items-center gap-1 text-xs"><input type="checkbox" ${adminStudentBannedOnly?'checked':''} onchange="adminStudentBannedOnly=this.checked;renderAdmin($('#view'))" /> المحظورون فقط</label>
+          </div>
           <div class="space-y-1.5 max-h-56 overflow-y-auto text-xs">
-            ${users.map(u => `
+            ${users.filter(u => {
+              const q = adminStudentQuery.trim().toLowerCase();
+              const matchQ = !q || (u.name + ' ' + u.email).toLowerCase().includes(q);
+              const matchG = !adminStudentGrade || u.grade === adminStudentGrade;
+              const matchB = !adminStudentBannedOnly || u.banned;
+              return matchQ && matchG && matchB;
+            }).map(u => `
               <div class="flex flex-wrap justify-between items-center gap-2 p-2 border-b" style="border-color: var(--border);">
                 <span>${u.banned ? '🚫' : (u.online?'🟢':'⚪')} <b>${esc(u.name)}</b> • ${esc(u.grade)} • كود ولي الأمر: ${esc(u.parentCode||'-')}</span>
                 <div class="flex gap-1.5">
@@ -1289,7 +1355,7 @@
                   <button class="btn-ghost py-1 px-2 text-[11px]" onclick="addTeacherNote('${esc(u.email)}')">ملاحظة</button>
                 </div>
               </div>
-            `).join('')}
+            `).join('') || '<p style="color: var(--muted);">لا يوجد طلاب مطابقون للبحث.</p>'}
           </div>
         </div>
         <div class="card p-4 space-y-2">
@@ -1302,17 +1368,34 @@
       const text = ($('#nTxt')?.value || '').trim();
       if (!text) return;
       const ns = LSg('sc_notifs', []);
-      ns.unshift({ id: Date.now(), text });
+      ns.unshift({ id: Date.now(), text, read: false });
       LSs('sc_notifs', ns);
+      updateNotifBadge();
       $('#nTxt').value = '';
       toast('تم إرسال الإشعار');
     };
+    window.setBrandColor = (color) => {
+      LSs('sc_brand_color', color);
+      applyBrandColor();
+      toast('تم تحديث لون المنصة');
+    };
+    window.deleteExam = (id) => {
+      const es = LSg('sc_exams', []).filter(e => Number(e.id) !== Number(id));
+      LSs('sc_exams', es);
+      toast('تم حذف الامتحان');
+      renderAdmin($('#view'));
+    };
     function applySiteLogo() {
       const logo = LSg('sc_site_logo', '');
+      if (!logo) return;
       const img = $('#siteLogoImg');
-      if (img && logo) img.src = logo;
+      if (img) img.src = logo;
       const prev = $('#adminLogoPreview');
-      if (prev && logo) prev.src = logo;
+      if (prev) prev.src = logo;
+      const fav = $('#faviconLink');
+      if (fav) fav.href = logo;
+      const apple = $('#appleTouchIcon');
+      if (apple) apple.href = logo;
     }
     window.uploadSiteLogo = (input) => {
       const file = input?.files?.[0];
@@ -1335,26 +1418,41 @@
     window.addFile = () => {
       const title = ($('#fTitle')?.value || '').trim();
       const subject = ($('#fSub')?.value || '').trim();
-      if (!title) return toast('اكتب عنوان الملف أولاً');
+      if (!title) return toast('اكتب اسم الكتاب أو الملف أولاً');
       if (!subject) return toast('اكتب اسم المادة أولاً');
       const cost = Math.max(0, Number($('#fCost')?.value || 0));
       const type = $('#fType')?.value || 'PDF';
       const url = ($('#fUrl')?.value || '').trim();
+      const upload = $('#fUpload')?.files?.[0];
+      if (!url && !upload) return toast('أضف رابطاً مباشراً أو اختر ملف PDF من جهازك');
+      if (url && !/^https?:\/\//i.test(url)) return toast('الرابط يجب أن يبدأ بـ https:// أو http://');
+      if (upload && upload.size > 2 * 1024 * 1024) return toast('الملف أكبر من 2MB، استخدم رابطاً خارجياً');
       const note = ($('#fNote')?.value || '').trim() || (cost ? `يتطلب ${cost} نقاط • ${type}` : `مجاني • ${type}`);
-      const files = LSg('sc_files', []);
-      files.unshift({
-        id: Date.now(),
-        title,
-        grade: $('#fGrade').value,
-        subject,
-        cost,
-        type,
-        url,
-        note
-      });
-      LSs('sc_files', files);
-      toast('تمت إضافة الملف بنجاح');
-      renderAdmin($('#view'));
+      const saveFileItem = (fileUrl) => {
+        const files = LSg('sc_files', []);
+        files.unshift({
+          id: Date.now(),
+          title,
+          grade: $('#fGrade').value,
+          subject,
+          cost,
+          type,
+          url: fileUrl,
+          note
+        });
+        if (LSs('sc_files', files)) {
+          toast('تم نشر الكتاب / الملف بنجاح');
+          renderAdmin($('#view'));
+        }
+      };
+      if (upload) {
+        const reader = new FileReader();
+        reader.onload = (e) => saveFileItem(e.target.result);
+        reader.onerror = () => toast('تعذر قراءة الملف');
+        reader.readAsDataURL(upload);
+      } else {
+        saveFileItem(url);
+      }
     };
     window.deleteFile = (id) => {
       const files = LSg('sc_files', []).filter(f => f.id !== id);
@@ -1408,36 +1506,52 @@
       const title = ($('#eTitle')?.value || '').trim();
       const subject = ($('#eSub')?.value || '').trim();
       const lines = ($('#eBulk')?.value || '').split('\n').map(l => l.trim()).filter(Boolean);
+      const ansLines = ($('#eAnswersKey')?.value || '').split('\n').map(l => l.trim());
 
       if (!title) return toast('اكتب اسم الامتحان أولاً');
       if (!subject) return toast('اكتب اسم المادة أولاً');
       if (!lines.length) return toast('اكتب سؤالاً واحداً على الأقل داخل مربع الأسئلة');
 
-      const questions = lines.map(line => {
+      const letterMap = { 'أ': 0, 'ا': 0, 'a': 0, 'ب': 1, 'b': 1, 'ج': 2, 'c': 2, 'د': 3, 'd': 3 };
+      const resolveMcqAnswerIndex = (opts, key) => {
+        if (!key) return 0;
+        const k = key.trim().toLowerCase();
+        if (/^[1-9]\d*$/.test(k)) {
+          const idx = Number(k) - 1;
+          return idx >= 0 && idx < opts.length ? idx : 0;
+        }
+        if (k in letterMap && letterMap[k] < opts.length) return letterMap[k];
+        const exactIdx = opts.findIndex(o => o.trim().toLowerCase() === k);
+        return exactIdx >= 0 ? exactIdx : 0;
+      };
+
+      const questions = lines.map((line, i) => {
         const p = line.split('|').map(x => x.trim()).filter(Boolean);
         const kind = (p[0] || '').toUpperCase();
+        const keyAns = ansLines[i] || '';
 
         // صيغة صح وغلط
         if (kind === 'TF' && p[1]) {
-          return { type: 'tf', points: 1, q: p[1], o: ['صح', 'خطأ'], a: p[2] === 'خطأ' ? 1 : 0 };
+          const tfAns = (keyAns || p[2] || '').trim();
+          return { type: 'tf', points: 1, q: p[1], o: ['صح', 'خطأ'], a: tfAns === 'خطأ' ? 1 : 0 };
         }
         // صيغة أكمل
         if (kind === 'FILL' && p[1]) {
-          return { type: 'fill', points: 1, q: p[1], answerText: p[2] || '' };
+          return { type: 'fill', points: 1, q: p[1], answerText: (keyAns || p[2] || '').trim() };
         }
         // صيغة مقالي
         if (kind === 'ESSAY' && p[1]) {
-          return { type: 'essay', points: 2, q: p[1] };
+          return { type: 'essay', points: 2, q: p[1], answerText: keyAns };
         }
         // صيغة اختيار من متعدد
         const start = kind === 'MCQ' ? 1 : 0;
         const qText = p[start];
         const opts = p.slice(start + 1);
         if (qText && opts.length >= 2) {
-          return { type: 'mcq', points: 1, q: qText, o: opts, a: 0 };
+          return { type: 'mcq', points: 1, q: qText, o: opts, a: resolveMcqAnswerIndex(opts, keyAns) };
         }
         // لو تم كتابة السؤال بشكل مباشر بدون "|" أو باختيار واحد يتحول لسؤال مقالي تلقائياً
-        return { type: 'essay', points: 2, q: line };
+        return { type: 'essay', points: 2, q: line, answerText: keyAns };
       }).filter(Boolean);
 
       const es = LSg('sc_exams', []);
@@ -1459,29 +1573,16 @@
 
     seed();
     applySiteLogo();
+    applyBrandColor();
+    updateNotifBadge();
+    updateOnlineBadge();
     const savedTheme = LSg('sc_theme', 'dark');
     document.documentElement.setAttribute('data-theme', savedTheme);
-    $('#themeIcon').className = savedTheme === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+    const themeIcon = $('#themeIcon');
+    if (themeIcon) themeIcon.className = savedTheme === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
     if (U && U.role === 'admin') { $('#topbar').classList.remove('hidden'); $('#nav').classList.add('hidden'); openTab('admin'); }
     else if (U) startApp();
     else renderAuth('login');
   </script>
-  <script src="finish.js"></script>
-  <link rel="icon" href="logo.png">
-<script>
-LSs('sc_site_logo', 'logo.png');
-applySiteLogo();
-if (!U) renderAuth('login');
-</script>
-  <style>
-[data-theme="light"]{--bg:#fff7ed;--surface:#ffffff;--surface-2:#ecfeff;--border:#fed7aa;--text:#1f2937;--muted:#6b7280;--primary:#0d9488}
-[data-theme="dark"]{--bg:#1e1b4b;--surface:#312e81;--surface-2:#27246b;--border:#4f46e5;--text:#fefce8;--muted:#c7d2fe;--primary:#fbbf24}
-.btn{background:#fb7185;color:#fff}
-.nav button.active{background:#fb7185;color:#fff}
-[data-theme="light"] .text-teal-300{color:#0f766e}
-</style>
-<script>
-if (!localStorage.getItem('sc_theme')) document.documentElement.setAttribute('data-theme','light');
-</script>
 </body>
 </html>
